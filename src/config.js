@@ -26,6 +26,10 @@ export const ADDON_VERSION = '1.2.0';
 
 export const config = Object.freeze({
   port: positiveInt('PORT', 7860),
+  // Address to listen on. 127.0.0.1 when a reverse proxy on the same machine
+  // terminates HTTPS, so the plain-HTTP port (and the secret in its URLs)
+  // never faces the network.
+  host: env('HOST') || '0.0.0.0',
 
   // Secret path segment: the addon URL is https://host/<secret>/manifest.json.
   // Without it anyone who finds the host could spend the Gemini quota.
@@ -58,6 +62,9 @@ export const config = Object.freeze({
   gemini: Object.freeze({
     apiKey: env('GEMINI_API_KEY'),
     model: env('GEMINI_MODEL') || 'gemini-3.1-flash-lite',
+    // Model for retries when the main one is overloaded or slow. Empty = retry
+    // the main model. Each free-tier model has its own quota.
+    fallbackModel: env('GEMINI_FALLBACK_MODEL'),
     timeoutMs: positiveInt('GEMINI_TIMEOUT_MS', 25_000),
   }),
 
@@ -79,6 +86,20 @@ export const config = Object.freeze({
     const value = env('WIZDOM_ADDON_URL') || 'https://4b139a4b7f94-wizdom-stremio-v2.baby-beamup.club';
     return value === 'off' ? '' : value.replace(/\/(manifest\.json)?$/, '');
   })(),
+
+  // A second Hebrew-only source: the public Ktuvit addon. Used only when the
+  // target language is Hebrew. "off" disables the lookup.
+  ktuvitBase: (() => {
+    const value = env('KTUVIT_ADDON_URL') || 'https://4b139a4b7f94-ktuvit-stremio.baby-beamup.club';
+    return value === 'off' ? '' : value.replace(/\/(manifest\.json)?$/, '');
+  })(),
+
+  // Pick the subtitle that fits the file being played and fix its timing
+  // against a reference made for that exact release (see src/sync/).
+  // "off" keeps the plain order of the sources.
+  syncFit: flag('SYNC_FIT', true),
+  // How long the subtitle list may wait for the timing checks.
+  syncBudgetMs: positiveInt('SYNC_BUDGET_MS', 4_500),
 
   // Owner diagnostics (/<secret>/diag/...): run a Gemini call with a prompt
   // of the caller's choosing. Off unless asked for, because whoever holds the

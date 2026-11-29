@@ -16,3 +16,6 @@ node_modules/
 
 # Benchmark outputs (machine translations of real films; local only)
 /tools/eval/out/
+
+# Settings of the subtitle helper on a device (see helper/helper.env.example).
+helper.env

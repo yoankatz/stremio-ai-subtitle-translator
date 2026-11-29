@@ -18,7 +18,7 @@ if (config.secret.length < MIN_SECRET_LENGTH) {
 
 const server = http.createServer(handleRequest);
 
-server.listen(config.port, '0.0.0.0', () => {
+server.listen(config.port, config.host, () => {
   logEvent('started', {
     version: ADDON_VERSION,
     port: config.port,

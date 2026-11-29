@@ -3,6 +3,11 @@
 // from Railway: HTTP 520), so server errors and network failures are retried.
 
 import { fetchWithTimeout, sleep } from '../util/fetchWithTimeout.js';
+import { getTrack } from '../embedded/store.js';
+
+// "embedded:<key>" = an English track the viewer's device read from inside
+// the played file and uploaded (src/embedded/store.js).
+export const EMBEDDED_PREFIX = 'embedded:';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const RETRY_DELAYS_MS = [700, 2_000, 4_000];
@@ -21,6 +26,11 @@ async function attempt(url) {
 }
 
 export async function downloadSource(url) {
+  if (String(url).startsWith(EMBEDDED_PREFIX)) {
+    const text = await getTrack(String(url).slice(EMBEDDED_PREFIX.length));
+    if (!text) throw new PermanentError('embedded track not available');
+    return text;
+  }
   for (let tries = 0; ; tries++) {
     try {
       return await attempt(url);

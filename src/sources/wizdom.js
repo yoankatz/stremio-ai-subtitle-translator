@@ -8,7 +8,8 @@ import { fetchWithTimeout } from '../util/fetchWithTimeout.js';
 
 /**
  * @param {{type:'movie'|'series', videoId:string, extra?:string}} query same shape as the OpenSubtitles query
- * @returns {Promise<Array<{url:string, lang:'heb'}>>} empty when Wizdom has nothing
+ * @returns {Promise<Array<{url:string, lang:'heb', name:string}>>} empty when Wizdom has nothing.
+ *   name = the release the file was made for (from the entry id "[WIZDOM]<release>").
  */
 export async function listWizdom({ type, videoId, extra }) {
   if (!config.wizdomBase) return [];
@@ -18,6 +19,8 @@ export async function listWizdom({ type, videoId, extra }) {
 
   const subtitles = (await res.json())?.subtitles;
   return Array.isArray(subtitles)
-    ? subtitles.filter((s) => typeof s?.url === 'string' && /^https:\/\//.test(s.url)).map((s) => ({ url: s.url, lang: 'heb' }))
+    ? subtitles
+        .filter((s) => typeof s?.url === 'string' && /^https:\/\//.test(s.url))
+        .map((s) => ({ url: s.url, lang: 'heb', name: String(s.id || '').replace(/^\[[A-Z]+\]/, '') }))
     : [];
 }

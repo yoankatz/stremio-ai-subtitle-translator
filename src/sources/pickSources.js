@@ -2,6 +2,8 @@
 // translation quality); if a title has no English at all, any other language
 // is still better than no translation.
 
+import { parseRelease, releaseScore, subtitleReleaseName } from './release.js';
+
 const FALLBACK_LANGS = ['spa', 'fre', 'fra', 'ger', 'deu', 'ita', 'por', 'pob', 'dut', 'nld', 'rus', 'pol', 'tur', 'ara', 'jpn', 'kor', 'zho', 'zht', 'chi'];
 
 // OpenSubtitles marks a file whose hash matches the playing video with m:"h".
@@ -26,13 +28,16 @@ function poolFor(subtitles, targetCodes) {
  * @param {Array<{url:string, lang:string, m?:string}>} subtitles
  * @param {number} max
  * @param {string[]} targetCodes the listing codes of the language being translated into
+ * @param {object|null} [release] the parsed name of the file being played (release.js); when known,
+ *   files whose release fits it better come first after the hash matches
  * @returns {Array<{url:string, lang:string}>} best first, at most `max`.
  */
-export function pickSources(subtitles, max, targetCodes) {
+export function pickSources(subtitles, max, targetCodes, release = null) {
   const seen = new Set();
+  const fit = (sub) => (release ? releaseScore(release, parseRelease(subtitleReleaseName(sub))) : 0);
   return poolFor(subtitles, targetCodes)
-    .map((sub, index) => ({ sub, index }))
-    .sort((a, b) => rank(a.sub) - rank(b.sub) || a.index - b.index)
+    .map((sub, index) => ({ sub, index, fit: fit(sub) }))
+    .sort((a, b) => rank(a.sub) - rank(b.sub) || b.fit - a.fit || a.index - b.index)
     .map(({ sub }) => ({ url: sub.url, lang: sub.lang }))
     .filter((s) => !seen.has(s.url) && seen.add(s.url))
     .slice(0, max);

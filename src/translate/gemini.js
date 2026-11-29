@@ -20,12 +20,12 @@ const features = { thinking: true, schema: true };
 /** Which optional request features are still in use (shown on /status). */
 export const geminiOptions = () => ({ ...features });
 
-function generationConfig() {
+function generationConfig(model) {
   const generation = { responseMimeType: 'application/json', maxOutputTokens: 16_384 };
   if (features.schema) generation.responseSchema = genderResponseSchema(target);
   // Measured on films with a human translation to compare with: more
   // reasoning doubled the wait and did not clearly improve the result.
-  if (features.thinking) generation.thinkingConfig = thinkingConfigFor(config.gemini.model, 'minimal');
+  if (features.thinking) generation.thinkingConfig = thinkingConfigFor(model, 'minimal');
   return generation;
 }
 
@@ -45,14 +45,15 @@ function dropOneFeature() {
  * @returns {Promise<{lines:Array<string|undefined>, returned:number, finishReason:string}>}
  *   lines is aligned with the input; entries the model skipped are undefined.
  *   returned and finishReason are diagnostics for when lines are missing.
+ * @param {string} [model] the model for this call (default GEMINI_MODEL)
  */
-export async function geminiTranslateBatch(texts, sourceLang, context = {}) {
+export async function geminiTranslateBatch(texts, sourceLang, context = {}, model = config.gemini.model) {
   const ids = lineIds(texts.length);
   const { system, user } = buildGenderRequest({ texts, ids, sourceLang, ...context, target });
 
   for (;;) {
     try {
-      const data = await geminiGenerate({ system, user, generationConfig: generationConfig() });
+      const data = await geminiGenerate({ system, user, generationConfig: generationConfig(model), model });
       const items = parseJsonArray(replyText(data));
       if (!items) throw new GeminiError('Gemini reply was not a JSON array', { retryable: true });
       return { lines: mapById(items, ids, target.label), returned: items.length, finishReason: finishReasonOf(data) };
