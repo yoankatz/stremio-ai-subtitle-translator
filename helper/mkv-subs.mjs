@@ -179,10 +179,20 @@ const srtTime = (ms) =>
 
 /**
  * @param {string} url the file on a Stremio streaming server
+ * @param {{timeoutMs?:number, untilMs?:number, signal?:AbortSignal, paceRate?:number,
+ *   stepMs?:number[], onStep?:(found:{kind:'ass'|'srt', text:string, track:object})=>void}} [options]
+ *   untilMs: stop at the first cluster that starts after this time (only the opening
+ *   minutes are read; 0 = the whole file). signal: stop on demand. paceRate: read at
+ *   that many times the pace of playback (0 = as fast as the stream comes; a read
+ *   nobody waits for goes paced, a few chunks at a time). onStep: what was read so
+ *   far, each time the read passes one of stepMs.
  * @returns {Promise<{kind:'ass'|'srt', text:string, track:object} | null>} null when the file has no English text track
  */
-export async function readEnglishSubtitles(url, { timeoutMs = 10 * 60 * 1000 } = {}) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+export async function readEnglishSubtitles(url, { timeoutMs = 10 * 60 * 1000, untilMs = 0, signal = null, paceRate = 0, stepMs = [], onStep = null } = {}) {
+  const signals = [AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])];
+  const res = await fetch(url, { signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0] });
+  const started = Date.now();
+  const steps = [...stepMs].sort((a, b) => a - b);
   if (!res.ok || !res.body) throw new Error(`file HTTP ${res.status}`);
   const r = new StreamReader(res.body);
   let scale = 1_000_000; // ns per timestamp unit
@@ -237,6 +247,24 @@ export async function readEnglishSubtitles(url, { timeoutMs = 10 * 60 * 1000 } =
       } else if (id === ID.TIMECODE) {
         closeGroup();
         clusterTime = uint(await r.take(size));
+        const clusterMs = (clusterTime * scale) / 1e6;
+        // Enough of the opening read: stop downloading the rest of the file.
+        if (untilMs && clusterMs > untilMs) break;
+        // What was read so far, at each step of the opening.
+        if (onStep && track) {
+          let passed = false;
+          while (steps.length && clusterMs >= steps[0]) {
+            steps.shift();
+            passed = true;
+          }
+          if (passed) onStep(format(events, track));
+        }
+        // A paced read waits until playback would have reached this chunk.
+        if (paceRate > 0) {
+          const due = started + clusterMs / paceRate - Date.now();
+          if (due > 0) await new Promise((resolve) => setTimeout(resolve, due));
+          if (signal?.aborted) throw new Error('stopped');
+        }
       } else if (id === ID.SIMPLE_BLOCK || id === ID.BLOCK) {
         if (!track) {
           await r.skip(size);
@@ -270,8 +298,12 @@ export async function readEnglishSubtitles(url, { timeoutMs = 10 * 60 * 1000 } =
   }
   closeGroup();
   if (!tracksSeen || !track) return null;
+  return format(events, track);
+}
 
-  events.sort((a, b) => a.start - b.start);
+/** The events read so far as an SRT or ASS text (a copy: reading may go on). */
+function format(source, track) {
+  const events = source.map((e) => ({ ...e })).sort((a, b) => a.start - b.start);
   events.forEach((e, i) => {
     if (e.end === null) e.end = Math.min(e.start + 4000, events[i + 1]?.start ?? e.start + 4000);
   });

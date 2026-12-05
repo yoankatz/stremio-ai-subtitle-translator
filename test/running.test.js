@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runningEpisodeId, withRunningEpisode } from '../src/stremio/runningEpisode.js';
+import { runningEpisodeId, splitSeasonId, withRunningEpisode } from '../src/stremio/runningEpisode.js';
 
 // A long series as Cinemeta lists it: specials in season 0, then seasons of
 // different lengths, entries out of order.
@@ -36,4 +36,33 @@ test('the running number is tried only when the first lookup finds nothing', asy
   const found = async (q) => (asked.push(q.videoId), ['file']);
   assert.deepEqual(await withRunningEpisode({ type: 'series', videoId: 'tt0388629:2:1' }, found, load), ['file']);
   assert.deepEqual(asked, ['tt0388629:2:1']);
+});
+
+test('a later season filed on the sites as its own title is found by name and year', async () => {
+  const blackadder = {
+    name: 'The Black Adder',
+    releaseInfo: '1983–2009',
+    videos: [1, 2, 3, 4].flatMap((season) => [1, 2, 3, 4, 5, 6].map((episode) => ({ season, episode }))).concat([{ season: 0, episode: 1 }]),
+  };
+  const titles = [
+    { id: 'tt0088484', name: 'Blackadder II', releaseInfo: '1986' },
+    { id: 'tt0096548', name: 'Blackadder Goes Forth', releaseInfo: '1989' },
+    { id: 'tt0092324', name: 'Blackadder the Third', releaseInfo: '1987' },
+    { id: 'tt0084988', name: 'The Black Adder', releaseInfo: '1983' },
+    { id: 'tt6926440', name: "Blackadder's History", releaseInfo: '2017' },
+  ];
+  const load = async () => blackadder;
+  const search = async () => titles;
+  assert.equal(await splitSeasonId('tt0084988:2:5', load, search), 'tt0088484:1:5');
+  assert.equal(await splitSeasonId('tt0084988:3:1', load, search), 'tt0092324:1:1');
+  assert.equal(await splitSeasonId('tt0084988:4:6', load, search), 'tt0096548:1:6');
+  assert.equal(await splitSeasonId('tt0084988:1:3', load, search), null, 'season 1 is the title itself');
+  assert.equal(await splitSeasonId('tt0084988:2:5', load, async () => titles.slice(0, 1)), null, 'titles do not match the seasons');
+  assert.equal(await splitSeasonId('tt0084988:2:5', load, async () => { throw new Error('down'); }), null);
+
+  // Tried only after the season/episode and the running number found nothing.
+  const asked = [];
+  const list = async (q) => (asked.push(q.videoId), q.videoId === 'tt0088484:1:5' ? ['english file'] : []);
+  assert.deepEqual(await withRunningEpisode({ type: 'series', videoId: 'tt0084988:2:5' }, list, load, search), ['english file']);
+  assert.deepEqual(asked, ['tt0084988:2:5', 'tt0084988:1:11', 'tt0088484:1:5']);
 });

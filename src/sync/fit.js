@@ -19,6 +19,12 @@ import { buildSrt } from '../srt/build.js';
 
 export const MIN_FIT = 0.3;
 export const FPS_SCALES = [1, 25 / 23.976, 23.976 / 25, 24 / 23.976, 23.976 / 24, 25 / 24, 24 / 25];
+// A reference read from only the opening minutes of the file (the helper reads
+// 6 minutes) cannot tell 24 from 23.976 fps (0.1%: 0.4 s over 6 minutes); a
+// fit from 8 minutes picked the wrong one and drifted 2 s by the end
+// (05.12.2026). Such a reference only chooses among the clear PAL ratios.
+const COARSE_SCALES = [1, 25 / 23.976, 23.976 / 25, 25 / 24, 24 / 25];
+const PARTIAL_REF_SHARE = 0.6;
 
 const BIN_MS = 100;
 const GLOBAL_WINDOW_MS = 120_000;
@@ -100,8 +106,9 @@ export function computeFit(ref, cand) {
   if (ref.length < 10 || cand.length < 10) return none;
 
   // 1. Frame rate and constant shift.
+  const partial = ref[ref.length - 1] < cand[cand.length - 1] * PARTIAL_REF_SHARE;
   let global = { scale: 1, offsetMs: 0, peak: 0 };
-  for (const scale of FPS_SCALES) {
+  for (const scale of partial ? COARSE_SCALES : FPS_SCALES) {
     const scaled = cand.map((t) => t * scale);
     const { deltaMs, peak } = votePeak(ref, scaled, GLOBAL_WINDOW_MS);
     if (peak > global.peak + 0.01) global = { scale, offsetMs: deltaMs, peak };

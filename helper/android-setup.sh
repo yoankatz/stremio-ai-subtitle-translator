@@ -5,10 +5,12 @@
 #
 # Needs, next to this script: embedded-helper.mjs, mkv-subs.mjs,
 # ass-dialogue.mjs, and helper.env (copy helper.env.example and fill it in;
-# on a box set HELPER_READER=js and HELPER_LAN=off).
+# on a box set HELPER_LAN=off).
 #
-# Storage: Termux plus Node.js take about 165 MB. ffmpeg is not installed -
-# the JavaScript MKV reader (mkv-subs.mjs) replaces it.
+# Storage: Termux, Node.js and ffmpeg take about 660 MB (ffmpeg reads MKV and
+# MP4). Short on space: set HELPER_READER=js in helper.env and NO_FFMPEG=1
+# when running this script - the JavaScript reader (mkv-subs.mjs, MKV only)
+# then replaces ffmpeg, about 165 MB in all.
 set -euo pipefail
 export PREFIX=/data/data/com.termux/files/usr
 export HOME=/data/data/com.termux/files/home
@@ -21,6 +23,10 @@ APP="$HOME/stremio-helper"
 yes | pkg update -y >/dev/null 2>&1 || true
 DEBIAN_FRONTEND=noninteractive apt-get full-upgrade -y --no-install-recommends -o Dpkg::Options::=--force-confnew >/dev/null
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nodejs-lts >/dev/null
+if [ -z "${NO_FFMPEG:-}" ]; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg >/dev/null
+  ffmpeg -version | head -1
+fi
 apt-get clean
 node --version
 

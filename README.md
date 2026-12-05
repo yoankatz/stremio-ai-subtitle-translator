@@ -115,18 +115,31 @@ hard-of-hearing viewer that makes it useless. The addon deals with this in three
    shift 30-40 %, unrelated timing stays at 18-25 %; a file is used from 30 %. Fitted files are
    served with only their times rewritten - the text stays byte for byte.
 3. **The best evidence: the English track inside your file.** Most video files carry a
-   correctly timed English text track. A small **helper** on the device that plays (or on a
-   computer at home) reads it through Stremio's local streaming server and sends it to your
-   addon server. The first entry in your language then waits briefly for it and returns either
-   an existing human subtitle fitted onto it, or a translation of that English track - in sync
-   by definition. Without a helper (or for a file with no English track, e.g. most MP4s) the
-   steps above decide, and the viewer is never left without a subtitle: after 45 seconds the
-   best other subtitle is served, and the in-sync one is ready the next time. The next episode
-   of the same torrent is read ahead.
+   correctly timed English text track. A small **helper** on the device that plays reads it
+   through Stremio's local streaming server and sends it to your addon server - **only the
+   opening minutes** (6 by default), which the player downloads first anyway, so nothing extra
+   is pulled through the torrent. Measured on real episodes, a fit from the opening 5-8 minutes
+   lands within a second of a fit from the whole track; from 3 minutes it can be a minute off.
+   The helper sends the opening in steps (2, 4, 6 minutes); a clear fit (the same release,
+   50 % and up) is used at once, typically 3-10 seconds after the video opens. The first entry in
+   your language then returns:
+   - an existing human subtitle fitted onto the file's track; or else
+   - an English subtitle from the sites that fits the opening, moved onto it (a whole-length
+     reference): a human subtitle fitted onto that, or its translation; or else
+   - when no subtitle exists anywhere, the translation of the file's own opening, with a note
+     where it ends; the helper then reads the whole track in the background, at three times
+     the pace of playback, and it is translated for the next opening.
+   The next episode of the same torrent is read ahead in the background, at the pace of
+   playback, so it opens in sync at once. Without a helper (or for a file with no English
+   track) the steps above decide, and the viewer is never left without a subtitle: after 45
+   seconds at most the best other subtitle is served.
 
 Long-running anime (One Piece, Naruto...) are split into seasons by Stremio's catalogue but
 numbered straight through on subtitle sites (One Piece "season 13, episode 4" is episode 385):
-when nothing is found by season and episode, the running number is tried.
+when nothing is found by season and episode, the running number is tried. Shows whose later
+seasons are separate titles on the subtitle sites ("The Black Adder" seasons 2-4 are "Blackadder
+II", "Blackadder the Third" and "Blackadder Goes Forth" there) are found by name and year in
+Stremio's catalogue search.
 
 ### The helper
 
@@ -143,15 +156,16 @@ network play - TV boxes expose their streaming server on port 11470):
 3. It uses the ffmpeg that comes with Stremio for Windows; nothing else to install.
 
 **On an Android TV box or phone** (so it works away from home, with the computer off) - it runs
-inside [Termux](https://github.com/termux/termux-app) with a JavaScript MKV reader instead of
-ffmpeg, about 165 MB in all:
+inside [Termux](https://github.com/termux/termux-app) with Termux's ffmpeg (reads MKV and MP4;
+about 660 MB with Node.js). Short on space? `HELPER_READER=js` uses a JavaScript reader
+instead (MKV only, about 165 MB in all):
 
 1. Install Termux and Termux:Boot from their GitHub releases (the Play Store version of Termux
    is outdated). Open Termux once, then Termux:Boot once.
-2. Copy the `helper` folder and your `helper.env` (with `HELPER_READER=js` and
-   `HELPER_LAN=off`) onto the device and run [`android-setup.sh`](helper/android-setup.sh) in
-   Termux. It upgrades Termux's base packages (needed, or Node.js does not start), installs
-   Node.js, and starts the helper at every boot.
+2. Copy the `helper` folder and your `helper.env` (with `HELPER_LAN=off`) onto the device and
+   run [`android-setup.sh`](helper/android-setup.sh) in Termux. It upgrades Termux's base
+   packages (needed, or Node.js does not start), installs Node.js and ffmpeg, and starts the
+   helper at every boot.
 3. With network debugging (ADB) enabled on the box, all of this can also be done from a
    computer.
 
@@ -248,6 +262,25 @@ ReadWritePaths=/var/lib/stremio-subs
 ```
 
 with `CACHE_DIR=/var/lib/stremio-subs/cache` in the env file.
+
+**Everything on one computer (no server elsewhere).** If you watch on a Windows computer and
+have no server or hosting, the addon and the helper can both run on that computer:
+
+1. Install [Node.js](https://nodejs.org) 22 or newer, and download this repository (*Code →
+   Download ZIP*, then unzip).
+2. Copy `.env.example` to `.env` in the same folder and fill in `ADDON_SECRET` and
+   `GEMINI_API_KEY`.
+3. Double-click [`start-local-windows.vbs`](start-local-windows.vbs). It starts the addon on
+   `127.0.0.1:7860` (reachable from this computer only) and the helper, with no window; logs go
+   to `logs\`. To start both at every login, put a shortcut to it in the folder that
+   `shell:startup` opens.
+4. In Stremio for Windows, install `http://127.0.0.1:7860/<ADDON_SECRET>/manifest.json`.
+
+Stremio for desktop accepts an addon at `127.0.0.1` without HTTPS. **Stremio on Android (phones
+and TV boxes) does not:** tested 05.12.2026 with the addon running on the phone itself, the app
+never asked it for the addon. A phone or TV box therefore needs the server at an HTTPS address
+(above). Note also that addons are saved to the Stremio account: every device signed in to it
+gets the `127.0.0.1` address, and finds an addon there only if one runs on that device.
 
 ### 3. Install it in Stremio
 
@@ -374,11 +407,14 @@ Checked on 21 Nov 2026 - prices change, check the providers' pages.
   by a person or a machine.
 - **Sync needs evidence.** Timing is fixed only against a file known to fit yours (a hash match,
   the same release, or the English track a helper read from the file). Without one, the best
-  release-name match is served as it is. A helper reads the whole file once through the
-  torrent: the first time an episode is opened that can take a minute or two (the in-sync file
-  is then used from the next opening; the next episode is read ahead).
+  release-name match is served as it is. A fit from the opening minutes cannot see a cut later
+  in the episode (a different scene length after an ad break), and cannot tell 24 from 23.976
+  fps (0.1 %, about 1.5 s by the end of a half-hour episode); the clear PAL rates (25 fps) it
+  does find. An episode with no subtitle on any site gets only its opening translated the first
+  time it is opened; the whole episode is in sync from the next opening.
 - **No source, no translation.** An episode with no subtitle in any language (often one that
-  has just aired) gets nothing until one appears.
+  has just aired) gets nothing until one appears - unless a helper reads the English track
+  inside the played file (see above).
 - **A failed translation shows a one-line notice** for that viewing. Pick another subtitle and
   come back, or try again a minute later.
 - **The server does not log whether a player downloaded the file**, only that a video was opened

@@ -68,3 +68,32 @@ test('applyFit rewrites only the times and keeps the text byte for byte', () => 
   cues.forEach((cue, i) => assert.ok(Math.abs(srtTimeToMs(cue.start) - Math.round(ref[i])) <= 1));
   assert.deepEqual(startsOf(cues).length, 300);
 });
+
+test('a reference of only the opening minutes still finds the shift, and a PAL frame rate', () => {
+  const ref = referenceTimes(21, 500); // ~25 minutes of dialogue
+  const opening = ref.filter((t) => t < 6 * 60_000);
+  // Another release, 4.2 s later: the shift from the opening holds to the end.
+  const shifted = ref.map((t) => t + 4200);
+  const shiftFit = computeFit(opening, shifted);
+  assert.equal(shiftFit.scale, 1);
+  const worst = Math.max(...shifted.map((t, i) => Math.abs(mapTime(shiftFit, t) - ref[i])));
+  assert.ok(worst <= 250, `shift: every line within 250 ms, worst ${worst}`);
+  // A 25 fps release: 4% shorter times, plain to see within six minutes.
+  const pal = ref.map((t) => t / (25 / 23.976) + 1500);
+  const palFit = computeFit(opening, pal);
+  assert.ok(Math.abs(palFit.scale - 25 / 23.976) < 1e-6, `scale ${palFit.scale}`);
+  const worstPal = Math.max(...pal.map((t, i) => Math.abs(mapTime(palFit, t) - ref[i])));
+  assert.ok(worstPal <= 300, `PAL: every line within 300 ms, worst ${worstPal}`);
+});
+
+test('a reference of only the opening minutes never guesses 24 against 23.976 fps', () => {
+  const ref = referenceTimes(5, 500);
+  const opening = ref.filter((t) => t < 6 * 60_000);
+  // 0.1% apart: 0.4 s over six minutes, too little to measure from the opening.
+  const ntsc = ref.map((t) => t * (24 / 23.976));
+  const fit = computeFit(opening, ntsc);
+  assert.ok(![24 / 23.976, 23.976 / 24].includes(fit.scale), `scale ${fit.scale}`);
+  // The whole reference still measures it.
+  const whole = computeFit(ref, ntsc);
+  assert.ok(Math.abs(whole.scale - 23.976 / 24) < 1e-6, `whole scale ${whole.scale}`);
+});

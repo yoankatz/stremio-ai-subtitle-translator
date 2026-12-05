@@ -5,7 +5,7 @@
 import { sendJson, sendText } from '../http/respond.js';
 import { BodyError, readJsonBody } from '../http/readBody.js';
 import { KEY, pendingForHelper, receiveTrack } from '../embedded/store.js';
-import { EMBEDDED_PREFIX } from '../sources/downloadSource.js';
+import { embeddedSource } from '../sources/downloadSource.js';
 import { warmTranslation } from '../jobs/translationJobs.js';
 import { logEvent } from '../util/log.js';
 
@@ -27,12 +27,13 @@ export async function embeddedUpload(req, res, key) {
     if (error instanceof BodyError) return sendText(res, 400, error.message);
     throw error;
   }
-  const { ok, requested } = await receiveTrack(key, body || {});
+  const { ok, requested, partial, full } = await receiveTrack(key, body || {});
   if (!ok) return sendText(res, 404, 'not asked for');
-  // A track read ahead of time (the next episode) is translated now, so the
-  // next episode opens with its Hebrew ready.
-  if (!requested && body?.status === 'ready') {
-    warmTranslation({ url: `${EMBEDDED_PREFIX}${key}`, lang: 'eng' }).catch((error) => logEvent('warm-failed', { error: error.message }));
+  // A whole track read ahead of time (the next episode), or read because
+  // nothing fits the file, is translated now, so the file opens with its
+  // Hebrew ready. The opening minutes of a file alone are never translated.
+  if ((!requested || full) && !partial && body?.status === 'ready') {
+    warmTranslation(embeddedSource(key, body.srt)).catch((error) => logEvent('warm-failed', { error: error.message }));
   }
   return sendJson(res, 200, { ok: true }, NO_STORE);
 }

@@ -29,6 +29,7 @@ const HEBREW = {
     machineLabel: 'עברית - תרגום אוטומטי',
     otherReleaseLabel: 'עברית - לגרסה אחרת',
     failedNotice: 'התרגום לא הצליח הפעם. בחרו כתובית אחרת וחזרו לכאן, או נסו שוב בעוד דקה.',
+    openingNotice: 'המשך הכתוביות יהיה מוכן בפעם הבאה שתפתחו את הפרק.',
   },
   prompt: {
     style: 'the way Israeli TV subtitles are written',
