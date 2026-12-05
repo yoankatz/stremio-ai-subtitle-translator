@@ -207,23 +207,46 @@ function lastEndMs(srt) {
   return last;
 }
 
-/** The same choice the list makes, without the file's own track. */
+/**
+ * The same choice the list makes, without the file's own track. A file that
+ * cannot be downloaded right now is passed over for the next one (05.12.2026:
+ * the first Hebrew file of Inception answered HTTP 502 and the viewer got a
+ * failure notice although other Hebrew files and a translation were there).
+ */
 async function choosePlan(plan, video) {
-  if (!plan.aiFirst && plan.existing.length) {
-    const first = plan.existing[0];
-    if (first.fitted && plan.reference) {
-      const result = await fitFor(plan.reference.url, first.url, { timeoutMs: 15_000 });
-      return { how: 'human-fitted', srt: withFit(result.candidateText, result) };
+  if (!plan.aiFirst) {
+    for (const human of plan.existing.slice(0, CHECK_EXISTING)) {
+      try {
+        if (human.fitted && plan.reference) {
+          const result = await fitFor(plan.reference.url, human.url, { timeoutMs: 15_000 });
+          return { how: 'human-fitted', srt: withFit(result.candidateText, result) };
+        }
+        return { how: 'human', srt: await fetchSubtitleText(human.url, { timeoutMs: 15_000 }) };
+      } catch (error) {
+        logEvent('best-skipped', { videoId: video.videoId, error: error.message });
+      }
     }
-    return { how: 'human', srt: await fetchSubtitleText(first.url, { timeoutMs: 15_000 }) };
   }
-  if (plan.sources.length) {
-    const source = plan.sources[0];
-    const [{ srt }, fitted] = await Promise.all([
-      ensureTranslation(source, { priority: 'interactive', video }),
-      source.ref ? fitFor(source.ref, source.url, { timeoutMs: 15_000 }).catch(() => null) : null,
-    ]);
-    return { how: 'translated', srt: withFit(srt, fitted) };
+  for (const source of plan.sources.slice(0, CHECK_SOURCES)) {
+    try {
+      const [{ srt }, fitted] = await Promise.all([
+        ensureTranslation(source, { priority: 'interactive', video }),
+        source.ref ? fitFor(source.ref, source.url, { timeoutMs: 15_000 }).catch(() => null) : null,
+      ]);
+      return { how: 'translated', srt: withFit(srt, fitted) };
+    } catch (error) {
+      logEvent('best-skipped', { videoId: video.videoId, error: error.message });
+    }
+  }
+  // The machine translation came first but could not be made: an existing file still beats a notice.
+  if (plan.aiFirst) {
+    for (const human of plan.existing.slice(0, CHECK_EXISTING)) {
+      try {
+        return { how: 'human', srt: await fetchSubtitleText(human.url, { timeoutMs: 15_000 }) };
+      } catch (error) {
+        logEvent('best-skipped', { videoId: video.videoId, error: error.message });
+      }
+    }
   }
   return null;
 }

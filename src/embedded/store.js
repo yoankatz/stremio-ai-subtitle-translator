@@ -16,6 +16,8 @@ import { config } from '../config.js';
 import { logEvent } from '../util/log.js';
 
 const PENDING_TTL_MS = 15 * 60 * 1000;
+// A file opened again after this long is asked for again.
+const REOPEN_MS = 30_000;
 const HELPER_ALIVE_MS = 20_000;
 const MAX_MEMORY = 50;
 
@@ -88,7 +90,15 @@ export function requestTrack(file, videoId) {
   const key = trackKeyFor(file);
   if (!key) return null;
   const known = pending.get(key);
-  if (!known || (known.status !== 'ready' && Date.now() - known.at > PENDING_TTL_MS)) {
+  // Opened again: a read that failed or was stopped (the viewer moved to
+  // another file), helpers that did not have it then, or a request left
+  // waiting, are all asked again. Not a file known to have no English track,
+  // and not a read under way (the player asks for the list twice per opening).
+  const again =
+    known &&
+    !known.noTrack &&
+    (known.status === 'failed' || known.status === 'not-found' || (known.status === 'waiting' && Date.now() - known.at > REOPEN_MS));
+  if (!known || again || (known.status !== 'ready' && Date.now() - known.at > PENDING_TTL_MS)) {
     const size = validSize(file.videoSize) ? String(file.videoSize) : null;
     // Already read (the episode was read ahead, or the server restarted and
     // forgot it): the helper is not asked to read the file again. The steps of
@@ -273,7 +283,7 @@ export async function receiveTrack(key, report) {
       pending.set(key, { ...base, status: 'waiting' });
       return { ok: true, requested };
     }
-    pending.set(key, { ...base, status: report.status === 'failed' ? 'failed' : 'not-found' });
+    pending.set(key, { ...base, status: report.status === 'failed' ? 'failed' : 'not-found', ...(report.noTrack === true ? { noTrack: true } : {}) });
     logEvent('embedded-missing', { file: filename, status: report.status, reason: report.reason || null });
     settle(key, null);
     return { ok: true, requested };

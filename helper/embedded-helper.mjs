@@ -359,8 +359,12 @@ async function deliver(file, key, filename, { full = false, paced = false, job =
     if (!paced) await report(key, { status: 'reading', filename, size: file.length }).catch(() => {});
     const srt = await readTrack(file, { full, paced, onStep, job });
     await sent;
-    // Stopped on purpose (the player opened this file: it is read again at full speed).
-    if (job?.stopped) return false;
+    // Stopped on purpose: the player opened this file (it is read again at
+    // full speed), or another one (the server stops waiting for this one).
+    if (job?.stopped) {
+      if (job.tellServer) await report(key, { status: 'failed', filename, reason: 'another file was opened on this device' }).catch(() => {});
+      return false;
+    }
     if (srt?.unsupported) {
       await report(key, { status: 'not-found', filename, reason: 'this helper cannot read the format (no ffmpeg)' });
       log('unsupported-format', { file: filename });
@@ -379,7 +383,10 @@ async function deliver(file, key, filename, { full = false, paced = false, job =
     return true;
   } catch (error) {
     await sent;
-    if (job?.stopped) return false;
+    if (job?.stopped) {
+      if (job.tellServer) await report(key, { status: 'failed', filename, reason: 'another file was opened on this device' }).catch(() => {});
+      return false;
+    }
     await report(key, { status: 'failed', filename, reason: error.message.slice(0, 200) }).catch(() => {});
     log('read-failed', { file: filename, error: error.message.slice(0, 200) });
     return false;
@@ -406,9 +413,20 @@ function lane() {
 }
 const now = lane();
 const later = lane();
+// The opening read of the file this device's player has open: a new file
+// opened here stops it (the viewer moved on; 05.12.2026 a finished episode's
+// read held the next one up for 30 s).
+let current = null; // { key, job }
 // Background reads of the next episode, by key: stopped when the player opens that file.
 const ahead = new Map(); // key -> { stopped, kill }
 
+/**
+ * Finds the file in the Stremio server(s) this helper reads from, then queues
+ * the read. The search runs on its own, never in a lane: every helper is asked
+ * about every file a player opens anywhere at home, and the 15 s spent looking
+ * for one that plays on another device must not hold up the one playing here
+ * (05.12.2026: a TV box waited 30 s that way).
+ */
 async function handle(item) {
   // By name when the player sent one, else by exact size in bytes.
   const matches = (f) => (item.filename ? baseName(f.name) === baseName(item.filename) : item.size && String(f.length) === String(item.size));
@@ -437,9 +455,37 @@ async function handle(item) {
   // The whole track is asked for only when nothing fits the opening: read for
   // next time, at the pace of playback.
   const full = Boolean(item.full);
-  log('reading', { file: fileName, from: file.server, full });
-  await deliver(file, item.key, item.filename || fileName, { full, paced: full });
-  readAhead(file, { full, key: item.key });
+  if (full) {
+    await new Promise((resolve) =>
+      later.add(async () => {
+        log('reading', { file: fileName, from: file.server, full });
+        await deliver(file, item.key, item.filename || fileName, { full, paced: true });
+        readAhead(file, { full, key: item.key });
+        resolve();
+      }),
+    );
+    return;
+  }
+  // A new file opened in the player here: the read of the one before stops.
+  if (current && current.key !== item.key) {
+    current.job.stopped = true;
+    current.job.tellServer = true;
+    current.job.kill?.();
+    log('read-stopped', { reason: 'another file opened' });
+  }
+  const job = { stopped: false, kill: null };
+  current = { key: item.key, job };
+  await new Promise((resolve) =>
+    now.add(async () => {
+      if (!job.stopped) {
+        log('reading', { file: fileName, from: file.server, full });
+        await deliver(file, item.key, item.filename || fileName, { job });
+        if (!job.stopped) readAhead(file, { full, key: item.key });
+      }
+      if (current?.job === job) current = null;
+      resolve();
+    }),
+  );
 }
 
 /**
@@ -511,7 +557,9 @@ async function poll() {
     // Once answered the server stops listing the file for this helper; if it
     // lists it again it is a new request (05.12.2026: a repeated request for a
     // whole track was ignored for half an hour), so the mark goes with the job.
-    (item.full ? later : now).add(() => handle(item).finally(() => handled.delete(id)));
+    handle(item)
+      .catch((error) => log('job-failed', { error: error.message }))
+      .finally(() => handled.delete(id));
   }
 }
 

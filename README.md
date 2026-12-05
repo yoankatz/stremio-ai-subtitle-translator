@@ -178,6 +178,31 @@ name and size, and the text of its English subtitle track - nothing else.
 You need three things: a place to run a small Node.js server, your own Gemini API key, and
 Stremio.
 
+### Requirements and AI help
+
+**What you need**
+
+| Part | Needs |
+|---|---|
+| The addon (server) | Node.js 22 or newer, no other dependencies; about 60 MB of memory. Phones and TV boxes reach it only over HTTPS (a server with a certificate, or a host like Railway). On one Windows computer it can run locally (see below). |
+| Translation | A Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey). The free tier is enough for home use; Google Translate is the fallback when Gemini is busy. Gemini is the only AI engine the addon translates with - Grok, OpenAI (Codex) and others are not supported as translation engines. |
+| Sync helper (optional, recommended) | On Windows: Node.js 22+ and Stremio (its ffmpeg is used). On an Android TV box or phone: Termux and Termux:Boot from GitHub, then Node.js and ffmpeg (about 660 MB). |
+
+**Installing with an AI assistant.** The steps are plain commands, so an AI agent that can run
+commands on your computer - Codex CLI, Gemini CLI, Claude Code - can do them for you; for TV
+boxes it can also work over ADB (network debugging). A chat in the browser (Grok, ChatGPT,
+Gemini on the web) cannot run anything: it can only walk you through the steps. Not every agent
+was tried; the README is what they follow. A prompt to start from:
+
+```text
+Install the Stremio addon from https://github.com/Chy79/stremio-ai-subtitle-translator
+on this computer, following its README (section "Everything on one computer" if I have no
+server, else "Run the server"). Check Node.js 22+ first. Create .env from .env.example with a
+new random ADDON_SECRET and my GEMINI_API_KEY (ask me for the key; never print it). Start it,
+open http://127.0.0.1:7860/health and confirm "ok", then give me the addon address to paste
+into Stremio. Ask before installing anything.
+```
+
 ### 1. Get a Gemini API key
 
 Create a key at [Google AI Studio](https://aistudio.google.com/app/api-keys). The free tier is

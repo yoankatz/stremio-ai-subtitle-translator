@@ -242,3 +242,30 @@ test('a helper that has the file and finds no English track in it ends the wait 
   assert.equal(await waiting, null);
   assert.ok(Date.now() - started < 1_500, 'no wait for the helpers on other devices');
 });
+
+test('a read that failed is asked for again when the file opens again', async () => {
+  const name = 'Again.S05E01.720p.WEB-DL.H264-GRP.mkv';
+  const key = requestTrack({ filename: name }, 'tt8:5:1');
+  pendingForHelper('tv-1');
+  await receiveTrack(key, { status: 'reading', filename: name, helper: 'tv-1' });
+  await receiveTrack(key, { status: 'failed', filename: name, reason: 'another file was opened on this device', helper: 'tv-1' });
+  assert.equal(pendingForHelper('tv-1').some((p) => p.key === key), false);
+  // Opened again half a minute later (the player asks for the list twice per opening; that is not "again").
+  requestTrack({ filename: name }, 'tt8:5:1');
+  const realNow = Date.now;
+  Date.now = () => realNow() + 31_000;
+  try {
+    requestTrack({ filename: name }, 'tt8:5:1');
+    assert.equal(pendingForHelper('tv-1').some((p) => p.key === key), true, 'offered again');
+  } finally {
+    Date.now = realNow;
+  }
+
+  // A file known to have no English track is not read again.
+  const none = 'NoEnglish.S05E02.1080p.BluRay.x265-GRP.mkv';
+  const noneKey = requestTrack({ filename: none }, 'tt8:5:2');
+  pendingForHelper('tv-1');
+  await receiveTrack(noneKey, { status: 'not-found', filename: none, noTrack: true, helper: 'tv-1' });
+  requestTrack({ filename: none }, 'tt8:5:2');
+  assert.equal(pendingForHelper('tv-1').some((p) => p.key === noneKey), false);
+});
