@@ -146,8 +146,9 @@ Forth") נמצאות לפי שם ושנה בחיפוש של הקטלוג - רק 
 
 **בסטרימר אנדרואיד TV או בטלפון** (כך שזה עובד גם מחוץ לבית, כשהמחשב כבוי) - רץ בתוך
 [Termux](https://github.com/termux/termux-app) עם ה-ffmpeg של Termux (קורא MKV וגם MP4; בערך
-660MB יחד עם Node.js). חסר מקום? `HELPER_READER=js` משתמש בקורא JavaScript במקום (MKV בלבד,
-בערך 165MB בסך הכול):
+660MB יחד עם Node.js). חסר מקום? מגדירים `HELPER_READER=js` ב-`helper.env` ומריצים את ההתקנה
+כ-`NO_FFMPEG=1 bash android-setup.sh`: קורא JavaScript מחליף את ffmpeg (MKV בלבד, בערך 165MB בסך
+הכול):
 
 1. מתקינים את Termux ואת Termux:Boot מדף ה-releases שלהם ב-GitHub (הגרסה בחנות של גוגל
    ישנה). פותחים את Termux פעם אחת ואת Termux:Boot פעם אחת.

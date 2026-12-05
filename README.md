@@ -157,8 +157,9 @@ network play - TV boxes expose their streaming server on port 11470):
 
 **On an Android TV box or phone** (so it works away from home, with the computer off) - it runs
 inside [Termux](https://github.com/termux/termux-app) with Termux's ffmpeg (reads MKV and MP4;
-about 660 MB with Node.js). Short on space? `HELPER_READER=js` uses a JavaScript reader
-instead (MKV only, about 165 MB in all):
+about 660 MB with Node.js). Short on space? Set `HELPER_READER=js` in `helper.env` and run the
+setup as `NO_FFMPEG=1 bash android-setup.sh`: a JavaScript reader replaces ffmpeg (MKV only,
+about 165 MB in all):
 
 1. Install Termux and Termux:Boot from their GitHub releases (the Play Store version of Termux
    is outdated). Open Termux once, then Termux:Boot once.

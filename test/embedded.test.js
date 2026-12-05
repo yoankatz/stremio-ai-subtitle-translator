@@ -269,3 +269,33 @@ test('a read that failed is asked for again when the file opens again', async ()
   requestTrack({ filename: none }, 'tt8:5:2');
   assert.equal(pendingForHelper('tv-1').some((p) => p.key === noneKey), false);
 });
+
+test('review 05.12 round 5: a reopen keeps an open whole-track request, and "no track" survives a later "not here"', async () => {
+  const name = 'FullKept.S06E01.720p.WEB-DL.H264-GRP.mp4';
+  const key = requestTrack({ filename: name }, 'tt8:6:1');
+  pendingForHelper('tv-1');
+  await receiveTrack(key, { status: 'ready', srt: SRT, filename: name, partial: true, helper: 'tv-1' });
+  requestFullTrack(key, { filename: name });
+  const realNow = Date.now;
+  Date.now = () => realNow() + 60_000;
+  try {
+    requestTrack({ filename: name }, 'tt8:6:1');
+    assert.equal(pendingForHelper('tv-1').find((p) => p.key === key)?.full, true, 'still asked for the whole track');
+  } finally {
+    Date.now = realNow;
+  }
+
+  const none = 'NoTrackKept.S06E02.1080p.BluRay.x265-GRP.mkv';
+  const noneKey = requestTrack({ filename: none }, 'tt8:6:2');
+  pendingForHelper('tv-1');
+  pendingForHelper('pc');
+  await receiveTrack(noneKey, { status: 'not-found', filename: none, noTrack: true, helper: 'tv-1' });
+  await receiveTrack(noneKey, { status: 'not-found', filename: none, reason: 'not playing at home', helper: 'pc' });
+  Date.now = () => realNow() + 60_000;
+  try {
+    requestTrack({ filename: none }, 'tt8:6:2');
+    assert.equal(pendingForHelper('tv-1').some((p) => p.key === noneKey), false, 'not read again');
+  } finally {
+    Date.now = realNow;
+  }
+});

@@ -94,9 +94,13 @@ export function requestTrack(file, videoId) {
   // another file), helpers that did not have it then, or a request left
   // waiting, are all asked again. Not a file known to have no English track,
   // and not a read under way (the player asks for the list twice per opening).
+  // A request for the whole track still open (it is read in the background,
+  // long) is kept: the opening already stored must not replace it.
+  const fullOpen = known?.full && ['waiting', 'reading'].includes(known.status);
   const again =
     known &&
     !known.noTrack &&
+    !fullOpen &&
     (known.status === 'failed' || known.status === 'not-found' || (known.status === 'waiting' && Date.now() - known.at > REOPEN_MS));
   if (!known || again || (known.status !== 'ready' && Date.now() - known.at > PENDING_TTL_MS)) {
     const size = validSize(file.videoSize) ? String(file.videoSize) : null;
@@ -252,6 +256,9 @@ export async function receiveTrack(key, report) {
     missedBy: known?.missedBy || new Set(),
     ...(known?.full ? { full: true } : {}),
     ...(known?.lookingUntil ? { lookingUntil: known.lookingUntil } : {}),
+    // "No English track in the file" from the helper that has it is final:
+    // a later "not here" from another helper does not undo it.
+    ...(known?.noTrack ? { noTrack: true } : {}),
   };
 
   const helper = helperName(report.helper);
@@ -271,6 +278,8 @@ export async function receiveTrack(key, report) {
   if (report.status !== 'ready' || typeof report.srt !== 'string' || !report.srt.includes('-->')) {
     // Another helper is reading the file: this one not having it changes nothing.
     if (known?.status === 'reading' && known.readingBy !== helper) return { ok: true, requested };
+    // Already answered for good (no English track in the file): a later answer from another helper changes nothing.
+    if (known?.noTrack && report.noTrack !== true) return { ok: true, requested };
     // A read that stopped part-way: its steps are not kept, under any name.
     if (interim.has(key)) retire(key);
     // One helper not having the file says nothing while another one may: the

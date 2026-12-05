@@ -181,6 +181,17 @@ const portOpen = (host, port, ms) =>
     socket.once('error', () => done(false));
   });
 
+/** This device is on Wi-Fi (Android names the Wi-Fi interface wlan0). */
+const onWifi = () =>
+  Object.entries(os.networkInterfaces()).some(([name, list]) => /^wlan\d+$/.test(name) && (list || []).some((a) => a.family === 'IPv4' && !a.internal));
+
+/** Reading the next episode ahead is allowed now. */
+const mayReadAhead = () => PREFETCH !== 'off' && (PREFETCH !== 'wifi' || onWifi());
+
+const localUrl = new URL(LOCAL);
+/** Stremio's streaming server on this device answers (on a phone: the app is open). */
+const localStremioUp = () => portOpen(localUrl.hostname, Number(localUrl.port) || 80, 1_500);
+
 /** Finds the other Stremio streaming servers at home (TV boxes, phones). */
 async function scanLan() {
   lanScannedAt = Date.now();
@@ -217,8 +228,8 @@ async function allFiles() {
 }
 
 /** The English text track inside a file: a full track before signs/songs-only ones. */
-async function englishTrack(url) {
-  const probe = await run(FFPROBE, ['-v', 'error', '-select_streams', 's', '-show_entries', 'stream=index,codec_name:stream_tags=language,title', '-of', 'json', url], 90_000);
+async function englishTrack(url, job = null) {
+  const probe = await run(FFPROBE, ['-v', 'error', '-select_streams', 's', '-show_entries', 'stream=index,codec_name:stream_tags=language,title', '-of', 'json', url], 90_000, { job });
   if (probe.code !== 0) throw new Error(`ffprobe: ${probe.stderr.toString().slice(0, 200)}`);
   const streams = JSON.parse(probe.stdout.toString('utf8') || '{}').streams || [];
   const english = streams.filter(
@@ -284,7 +295,8 @@ async function readTrack(file, { full = false, paced = false, onStep = null, job
     if (job?.stopped || !found) return null;
     return asSrt(found);
   }
-  const track = await englishTrack(url);
+  const track = await englishTrack(url, job);
+  if (job?.stopped) return null;
   if (!track) return null;
   // ASS tracks are read as they are, so the dialogue can be told from signs,
   // songs and typesetting (fan releases carry thousands of such lines).
@@ -405,18 +417,22 @@ function lane() {
     while (jobs.length) await jobs.shift()().catch((error) => log('job-failed', { error: error.message }));
     state.busy = false;
   };
-  state.add = (job) => {
-    jobs.push(job);
-    if (!state.busy) work();
-  };
+  state.add = (job) =>
+    new Promise((resolve, reject) => {
+      jobs.push(() => Promise.resolve().then(job).then(resolve, reject));
+      if (!state.busy) work();
+    });
   return state;
 }
 const now = lane();
 const later = lane();
-// The opening read of the file this device's player has open: a new file
-// opened here stops it (the viewer moved on; 05.12.2026 a finished episode's
-// read held the next one up for 30 s).
-let current = null; // { key, job }
+// The opening read of the file each player has open (by its Stremio server:
+// this device's, or a player at home): a file opened later on the same player
+// stops it (the viewer moved on; 05.12.2026 a finished episode's read held the
+// next one up for 30 s). Later = listed later by the server, whichever search
+// finishes first.
+const current = new Map(); // player server -> { key, order, job }
+let listed = 0;
 // Background reads of the next episode, by key: stopped when the player opens that file.
 const ahead = new Map(); // key -> { stopped, kill }
 
@@ -456,36 +472,45 @@ async function handle(item) {
   // next time, at the pace of playback.
   const full = Boolean(item.full);
   if (full) {
-    await new Promise((resolve) =>
-      later.add(async () => {
-        log('reading', { file: fileName, from: file.server, full });
-        await deliver(file, item.key, item.filename || fileName, { full, paced: true });
-        readAhead(file, { full, key: item.key });
-        resolve();
-      }),
-    );
+    await later.add(async () => {
+      log('reading', { file: fileName, from: file.server, full });
+      await deliver(file, item.key, item.filename || fileName, { full, paced: true });
+      readAhead(file, { full, key: item.key });
+    });
     return;
   }
-  // A new file opened in the player here: the read of the one before stops.
-  if (current && current.key !== item.key) {
-    current.job.stopped = true;
-    current.job.tellServer = true;
-    current.job.kill?.();
+  const player = file.server;
+  const order = item.order || 0;
+  const open = current.get(player);
+  // This player has since opened a newer file: this one is no longer watched.
+  if (open && open.key !== item.key && open.order > order) {
+    await report(item.key, { status: 'failed', filename: item.filename, reason: 'another file was opened on this device' }).catch(() => {});
+    log('read-skipped', { file: fileName, reason: 'a newer file is open' });
+    return;
+  }
+  // A newer file opened on this player: the read of the one before stops.
+  if (open && open.key !== item.key) {
+    open.job.stopped = true;
+    open.job.tellServer = true;
+    open.job.kill?.();
     log('read-stopped', { reason: 'another file opened' });
   }
   const job = { stopped: false, kill: null };
-  current = { key: item.key, job };
-  await new Promise((resolve) =>
-    now.add(async () => {
-      if (!job.stopped) {
-        log('reading', { file: fileName, from: file.server, full });
-        await deliver(file, item.key, item.filename || fileName, { job });
-        if (!job.stopped) readAhead(file, { full, key: item.key });
+  current.set(player, { key: item.key, order, job });
+  try {
+    await now.add(async () => {
+      if (job.stopped) {
+        // Stopped before its turn came: the server stops waiting for it too.
+        if (job.tellServer) await report(item.key, { status: 'failed', filename: item.filename, reason: 'another file was opened on this device' }).catch(() => {});
+        return;
       }
-      if (current?.job === job) current = null;
-      resolve();
-    }),
-  );
+      log('reading', { file: fileName, from: file.server, full });
+      await deliver(file, item.key, item.filename || fileName, { job });
+      if (!job.stopped) readAhead(file, { full, key: item.key });
+    });
+  } finally {
+    if (current.get(player)?.job === job) current.delete(player);
+  }
 }
 
 /**
@@ -522,7 +547,7 @@ function readAhead(file, { full = false, key = null } = {}) {
     await deliver(next, nextKey, nextName, { full, paced: true, job });
     ahead.delete(nextKey);
   };
-  setTimeout(() => later.add(readNext), PREFETCH_DELAY_MS).unref?.();
+  setTimeout(() => later.add(readNext).catch((error) => log('job-failed', { error: error.message })), PREFETCH_DELAY_MS).unref?.();
 }
 
 // Polling never waits for a read, so the server always knows the helper is running.
@@ -554,6 +579,9 @@ async function poll() {
     const id = item.full ? `${item.key}:full` : item.key;
     if (handled.has(id)) continue;
     handled.set(id, Date.now());
+    // The order the server listed it in: a file opened later on the same
+    // player wins over one opened before, whichever search ends first.
+    item.order = ++listed;
     // Once answered the server stops listing the file for this helper; if it
     // lists it again it is a new request (05.12.2026: a repeated request for a
     // whole track was ignored for half an hour), so the mark goes with the job.
