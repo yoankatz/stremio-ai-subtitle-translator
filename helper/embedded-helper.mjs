@@ -359,7 +359,8 @@ async function deliver(file, key, filename, { full = false, paced = false, job =
     // Stopped on purpose (the player opened this file: it is read again at full speed).
     if (job?.stopped) return false;
     if (!srt) {
-      await report(key, { status: 'not-found', filename, reason: 'no English text track in the file' });
+      // noTrack: this helper has the file and looked inside - a final answer.
+      await report(key, { status: 'not-found', filename, reason: 'no English text track in the file', noTrack: true });
       log('no-english-track', { file: filename });
       return false;
     }

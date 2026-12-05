@@ -261,9 +261,12 @@ export async function receiveTrack(key, report) {
     // A read that stopped part-way: its steps are not kept, under any name.
     if (interim.has(key)) retire(key);
     // One helper not having the file says nothing while another one may: the
-    // file is given up only when every running helper has said so.
+    // file is given up only when every running helper has said so. But a
+    // helper that has the file and found no English track in it gives the
+    // final answer (the same file has no track anywhere): 05.12.2026 the
+    // viewer waited 17 s more for helpers on other devices to say "not here".
     base.missedBy.add(helper);
-    if (aliveHelpers().some((id) => !base.missedBy.has(id))) {
+    if (report.noTrack !== true && aliveHelpers().some((id) => !base.missedBy.has(id))) {
       pending.set(key, { ...base, status: 'waiting' });
       return { ok: true, requested };
     }

@@ -228,3 +228,17 @@ test('review 05.12 round 2 #2/#7: after a failed read the file is asked for agai
   assert.equal(again, sizeKey(size));
   assert.ok(pendingForHelper('tv-1').some((p) => p.key === again), 'opening it by size asks for a new read');
 });
+
+test('a helper that has the file and finds no English track in it ends the wait for everyone', async () => {
+  const name = 'NoTrack.S03E08.1080p.BluRay.x265-GRP.mkv';
+  const key = requestTrack({ filename: name }, 'tt8:3:8');
+  pendingForHelper('pc');
+  pendingForHelper('tv-1');
+  pendingForHelper('tv-2');
+  const started = Date.now();
+  const waiting = waitForTrack(key, 10_000);
+  await receiveTrack(key, { status: 'reading', filename: name, helper: 'tv-2' });
+  await receiveTrack(key, { status: 'not-found', filename: name, reason: 'no English text track in the file', noTrack: true, helper: 'tv-2' });
+  assert.equal(await waiting, null);
+  assert.ok(Date.now() - started < 1_500, 'no wait for the helpers on other devices');
+});

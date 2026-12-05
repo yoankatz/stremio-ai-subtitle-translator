@@ -37,10 +37,9 @@ const fittedUrl = (baseUrl, url, ref) => `${baseUrl}/fit/${encodeUrl(url)}/${enc
 
 const shortHash = (text) => createHash('sha1').update(text).digest('hex').slice(0, 12);
 
-function warmUp(first, video, parsed) {
+function warmUp(first, video) {
   // Not awaited: the list must return at once. Failures are logged by the job.
   warmTranslation(first, video).catch((error) => logEvent('warm-failed', { error: error.message }));
-  scheduleNextEpisode(parsed);
 }
 
 /**
@@ -61,7 +60,11 @@ export async function subtitlesList({ videoId, extra, baseUrl }) {
     const plan = await planSubtitles(found, { codes: target.codes });
     // With the helper running the file's own track will be translated instead,
     // so the online source is not translated ahead of it (free-tier quota).
-    if (plan.aiFirst && plan.sources.length && !(trackKey && helperRunning)) warmUp(plan.sources[0], video, resolved.parsed);
+    if (plan.aiFirst && plan.sources.length && !(trackKey && helperRunning)) warmUp(plan.sources[0], video);
+    // The next episode is translated ahead whenever it has no Hebrew, helper
+    // or not (05.12.2026: with a helper running it never was, and an episode
+    // whose file has no English track waited 25 s for its translation).
+    scheduleNextEpisode(resolved.parsed, extra);
 
     logEvent('list', {
       videoId,
