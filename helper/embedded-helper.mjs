@@ -29,7 +29,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { assDialogueToSrt } from './ass-dialogue.mjs';
-import { readEnglishSubtitles } from './mkv-subs.mjs';
+import { UnsupportedFile, readEnglishSubtitles } from './mkv-subs.mjs';
 
 const SERVER = (process.env.SERVER_URL || '').trim().replace(/\/+$/, '');
 const SECRET = (process.env.ADDON_SECRET || '').trim();
@@ -276,6 +276,9 @@ async function readTrack(file, { full = false, paced = false, onStep = null, job
       });
     } catch (error) {
       if (job?.stopped) return null;
+      // A format this reader cannot read: no answer about its track (a helper
+      // with ffmpeg can still read it).
+      if (error instanceof UnsupportedFile) return { unsupported: true };
       throw error;
     }
     if (job?.stopped || !found) return null;
@@ -358,12 +361,19 @@ async function deliver(file, key, filename, { full = false, paced = false, job =
     await sent;
     // Stopped on purpose (the player opened this file: it is read again at full speed).
     if (job?.stopped) return false;
-    if (!srt) {
+    if (srt?.unsupported) {
+      await report(key, { status: 'not-found', filename, reason: 'this helper cannot read the format (no ffmpeg)' });
+      log('unsupported-format', { file: filename });
+      return false;
+    }
+    if (srt === null) {
       // noTrack: this helper has the file and looked inside - a final answer.
       await report(key, { status: 'not-found', filename, reason: 'no English text track in the file', noTrack: true });
       log('no-english-track', { file: filename });
       return false;
     }
+    // A track was there but nothing came out of it: not a final answer.
+    if (!srt || !srt.includes('-->')) throw new Error('the English track came out empty');
     const status = await report(key, { status: 'ready', srt, filename, size: file.length, partial, read, seq: ++seq });
     log('uploaded', { file: filename, bytes: Buffer.byteLength(srt), seconds: Math.round((Date.now() - started) / 1000), partial, status });
     return true;
@@ -429,7 +439,7 @@ async function handle(item) {
   const full = Boolean(item.full);
   log('reading', { file: fileName, from: file.server, full });
   await deliver(file, item.key, item.filename || fileName, { full, paced: full });
-  readAhead(file, { full });
+  readAhead(file, { full, key: item.key });
 }
 
 /**
@@ -437,11 +447,14 @@ async function handle(item) {
  * sync at once: its opening, or its whole track when this episode needed its
  * whole track (nothing on the sites fits the series, so it is translated).
  */
-function readAhead(file, { full = false } = {}) {
+function readAhead(file, { full = false, key = null } = {}) {
   const next = nextEpisodeFile(file);
   if (!next) return;
   const nextName = next.name.split(/[\\/]/).pop();
   const nextKey = fileKey(nextName);
+  // The server translates the next episode ahead when it has no Hebrew: with
+  // its real file name it picks the same subtitle the player will ask for.
+  if (key && !full) report(key, { status: 'next', filename: nextName }).catch(() => {});
   const id = full ? `${nextKey}:full` : nextKey;
   if (handled.has(id)) return;
   if (!mayReadAhead()) {

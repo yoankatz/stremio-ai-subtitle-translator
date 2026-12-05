@@ -169,6 +169,9 @@ export function waitForMore(key, ms) {
   });
 }
 
+/** The video id the player asked for this file under, when known. */
+export const videoIdOf = (key) => pending.get(key)?.videoId || null;
+
 /** The stored track covers only the opening minutes of its file. */
 export async function isPartialTrack(key) {
   if (!KEY.test(key)) return false;

@@ -101,5 +101,16 @@ export async function splitSeasonId(videoId, load = loadMeta, search = searchSer
   // number of later titles must match the seasons after the first.
   if (later.length !== seasons.size - 1) return null;
   const title = later[season - 2];
-  return title ? `${title.id}:1:${Number(e)}` : null;
+  if (!title) return null;
+  // A name and a year are not proof (a remake starts the same way: review
+  // 05.12.2026, "The Office" 2001 and 2005): the title must be this season
+  // itself - one season, as many episodes, first aired the same year.
+  const own = (meta.videos || []).filter((v) => Number(v.season) === season);
+  const ownYear = Math.min(...own.map((v) => Number(String(v.released || v.firstAired || '').slice(0, 4)) || Infinity));
+  const other = await load('series', title.id).catch(() => null);
+  const otherVideos = (other?.videos || []).filter((v) => Number(v.season) > 0);
+  const otherSeasons = new Set(otherVideos.map((v) => Number(v.season)));
+  if (otherSeasons.size !== 1 || otherVideos.length !== own.length) return null;
+  if (Number.isFinite(ownYear) && ownYear !== firstYear(title)) return null;
+  return `${title.id}:1:${Number(e)}`;
 }

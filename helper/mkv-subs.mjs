@@ -164,6 +164,9 @@ function parseTracks(buf) {
 }
 
 /** The English text track: a full one before signs/songs/forced ones. */
+/** Not a Matroska file (an MP4, say): this reader cannot tell whether it has an English track. */
+export class UnsupportedFile extends Error {}
+
 export function chooseEnglish(tracks) {
   const english = tracks.filter(
     (t) => t.type === 17 && TEXT_CODECS.has(t.codec) && (/^(en|eng)$/i.test(t.language) || /^en\b/i.test(t.bcp47) || /english/i.test(t.name)),
@@ -215,9 +218,9 @@ export async function readEnglishSubtitles(url, { timeoutMs = 10 * 60 * 1000, un
 
   try {
     // Not Matroska (an MP4, say): nothing to read, do not download it.
-    if (!(await r.fill(4))) return null;
+    if (!(await r.fill(4))) throw new UnsupportedFile('empty file');
     const magic = await r.take(4);
-    if (magic.readUInt32BE(0) !== ID.EBML) return null; // MP4, AVI...: no MKV text track
+    if (magic.readUInt32BE(0) !== ID.EBML) throw new UnsupportedFile('not a Matroska file'); // MP4, AVI...: ffmpeg reads them
     await r.skip(await readSize(r));
 
     for (;;) {

@@ -25,7 +25,7 @@ import { fitFor } from '../sync/fitFor.js';
 import { fetchSubtitleText } from '../sync/fetchText.js';
 import { MIN_FIT, applyFit, fitFiles, isIdentity } from '../sync/fit.js';
 import { currentTrack, getTrack, isPartialTrack, requestFullTrack, trackGrowing, trackKeyFor, waitForMore, waitForTrack } from '../embedded/store.js';
-import { ensureTranslation } from '../jobs/translationJobs.js';
+import { ensureTranslation, getCachedTranslation } from '../jobs/translationJobs.js';
 import { appendNotice, noticeSrt } from '../srt/build.js';
 import { logEvent } from '../util/log.js';
 import { withFit } from './fittedFile.js';
@@ -96,6 +96,22 @@ function fitOnOpening(track, humans, sources) {
 
 const lineCount = (srt) => (srt.match(/-->/g) || []).length;
 
+/**
+ * A translation already made (the next episode is translated ahead, review
+ * 05.12.2026) of an English site file that fits the file's track, moved onto
+ * it - so the same episode is not translated a second time from another text.
+ */
+async function translatedOnTrack(track, sources) {
+  let best = null;
+  for (const s of sources) {
+    const stored = await getCachedTranslation(s.item).catch(() => null);
+    if (!stored?.srt) continue;
+    const fit = fitFiles(track, s.text);
+    if (fit.peak >= MIN_FIT && (!best || fit.peak > best.fit.peak)) best = { srt: stored.srt, fit };
+  }
+  return best ? { srt: withFit(best.srt, { fit: best.fit }), peak: best.fit.peak } : null;
+}
+
 
 async function choose(video, extra, deadline) {
   const file = readExtra(extra);
@@ -114,6 +130,8 @@ async function choose(video, extra, deadline) {
   if (track && !(await isPartialTrack(key))) {
     const human = humanOn(track, await humans);
     if (human) return { how: 'human-on-file-track', srt: human.srt, peak: human.peak };
+    const ready = await translatedOnTrack(track, await sources);
+    if (ready) return { how: 'stored-translation-on-file-track', srt: ready.srt, peak: ready.peak };
     const { srt } = await ensureTranslation(embeddedSource(key, track), { priority: 'interactive', video });
     return { how: 'translated-file-track', srt };
   }
@@ -156,6 +174,9 @@ async function choose(video, extra, deadline) {
   if (best?.bridge) {
     const onBridge = humanOn(best.bridge.text, await humans);
     if (onBridge) return { how: 'human-on-source-on-file-track', srt: onBridge.srt, peak: onBridge.peak, early };
+    const opening = currentTrack(key).srt;
+    const ready = opening ? await translatedOnTrack(opening, await sources) : null;
+    if (ready) return { how: 'stored-translation-on-file-track', srt: ready.srt, peak: ready.peak, early };
     const { srt } = await ensureTranslation(best.bridge.source, { priority: 'interactive', video });
     return { how: 'translated-on-file-track', srt: withFit(srt, { fit: best.bridge.fit }), peak: best.bridge.fit.peak, early };
   }

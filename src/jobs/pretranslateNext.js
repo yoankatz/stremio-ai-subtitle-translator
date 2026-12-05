@@ -12,6 +12,22 @@ import { logEvent } from '../util/log.js';
 
 const REMEMBER_MS = 6 * 60 * 60 * 1000;
 const scheduled = new Map(); // next video id -> time scheduled
+// The next episode's real file name, sent by the helper that plays the
+// current one (it sees the torrent's file list): next video id -> extra.
+const nextFiles = new Map();
+const MAX_NEXT_FILES = 200;
+const EPISODE_ID = /^(.+:)([0-9]+)$/;
+
+/** @param {string} videoId the episode being played, e.g. "tt0084988:4:1" */
+export function noteNextFile(videoId, filename) {
+  const m = EPISODE_ID.exec(String(videoId));
+  if (!m || !filename) return;
+  nextFiles.set(`${m[1]}${Number(m[2]) + 1}`, `filename=${encodeURIComponent(filename)}`);
+  while (nextFiles.size > MAX_NEXT_FILES) nextFiles.delete(nextFiles.keys().next().value);
+}
+
+/** The extra segment the next episode is looked up with: its real file name when a helper sent it. */
+export const nextFileExtra = (nextId) => nextFiles.get(nextId) || '';
 
 function alreadyScheduled(videoId) {
   const now = Date.now();
@@ -61,6 +77,6 @@ export function scheduleNextEpisode(parsed, extra = '') {
   const nextExtra = nextEpisodeExtra(extra, parsed);
 
   setTimeout(() => {
-    pretranslate(nextId, nextExtra).catch((error) => logEvent('pretranslate-failed', { videoId: nextId, error: error.message }));
+    pretranslate(nextId, nextFileExtra(nextId) || nextExtra).catch((error) => logEvent('pretranslate-failed', { videoId: nextId, error: error.message }));
   }, config.pretranslateDelayMs).unref();
 }
