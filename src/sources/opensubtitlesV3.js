@@ -2,6 +2,7 @@
 // key, and its files are already re-encoded to UTF-8.
 
 import { fetchWithTimeout } from '../util/fetchWithTimeout.js';
+import { withRunningEpisode } from '../stremio/runningEpisode.js';
 
 const BASE = 'https://opensubtitles-v3.strem.io/subtitles';
 
@@ -17,7 +18,12 @@ const cache = new Map(); // request path -> { at, subtitles }
  *   passing it on lets OpenSubtitles match the exact release (best sync).
  * @returns {Promise<Array<{id:string,url:string,lang:string,m?:string}>>}
  */
-export async function listOpenSubtitles({ type, videoId, extra }) {
+export function listOpenSubtitles(query) {
+  // Long-running series: nothing under season/episode -> try the running number.
+  return withRunningEpisode(query, listExactly);
+}
+
+async function listExactly({ type, videoId, extra }) {
   const path = `${type}/${videoId}${extra ? `/${extra}` : ''}`;
   const hit = cache.get(path);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.subtitles;

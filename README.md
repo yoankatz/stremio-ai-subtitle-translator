@@ -20,6 +20,7 @@ Russian and many other languages need to know in almost every sentence.
 
 - [What it does](#what-it-does)
 - [Getting gender right](#getting-gender-right)
+- [Sync to the played file](#sync-to-the-played-file)
 - [Quick start](#quick-start)
 - [Choosing the language](#choosing-the-language)
 - [Settings](#settings)
@@ -34,9 +35,13 @@ Russian and many other languages need to know in almost every sentence.
 ## What it does
 
 - **Existing subtitles first.** If a subtitle in your language already exists (OpenSubtitles,
-  and Wizdom for Hebrew), it is listed first under your language and picked automatically.
-  The AI translation is still offered as a separate entry, and is only made if you choose it.
-  That helps when the existing file is out of sync with your copy of the video.
+  and Wizdom and Ktuvit for Hebrew), it is listed first under your language and picked
+  automatically. The AI translation is still offered as a separate entry, and is only made if
+  you choose it.
+- **The subtitle that fits your copy.** Stremio tells the addon the name, size and hash of the
+  file being played. The addon prefers the subtitle made for that exact release, checks its
+  timing against a reference timed for your file, and fixes shifts, frame-rate drift and cuts
+  by itself. See [Sync to the played file](#sync-to-the-played-file).
 - **AI translation when nothing exists.** The addon takes the best source subtitle (English if
   there is one), translates it with Gemini and lists it under your language, so the player
   picks it by itself.
@@ -91,6 +96,82 @@ Arabic were tried through Gemini and came out with the right gender in spot chec
 built-in languages have not been run, and **none was measured**. For languages without
 grammatical gender (English, Finnish, Turkish, Hungarian, Indonesian and others) the gender
 steps add nothing.
+
+## Sync to the played file
+
+An existing subtitle, or the source of a translation, is often made for another release than
+the one you play: another intro, another frame rate, a cut. It then runs early or late - for a
+hard-of-hearing viewer that makes it useless. The addon deals with this in three steps.
+
+1. **Pick by release.** The played file's name (or exact size) is compared with every
+   candidate's release name: same release group, same source (WEB / Blu-ray / HDTV), same
+   streaming service, same cut (extended, director's...). A file whose hash matches the
+   video comes first.
+2. **Measure and fix the timing.** When a file timed for your copy is known (a hash match, or
+   one of the same release), every candidate is fitted onto it: a constant shift, a different
+   frame rate (23.976 / 24 / 25 fps), and cuts in the middle (the shift changes part-way; found
+   per line with a change penalty, the way the [alass](https://github.com/kaegi/alass) tool
+   does it). Measured on real files: the same release lines up 50-65 %, another release after a
+   shift 30-40 %, unrelated timing stays at 18-25 %; a file is used from 30 %. Fitted files are
+   served with only their times rewritten - the text stays byte for byte.
+3. **The best evidence: the English track inside your file.** Most video files carry a
+   correctly timed English text track. A small **helper** on the device that plays reads it
+   through Stremio's local streaming server and sends it to your addon server - **only the
+   opening minutes** (6 by default), which the player downloads first anyway, so nothing extra
+   is pulled through the torrent. Measured on real episodes, a fit from the opening 5-8 minutes
+   lands within a second of a fit from the whole track; from 3 minutes it can be a minute off.
+   The helper sends the opening in steps (2, 4, 6 minutes); a clear fit (the same release,
+   50 % and up) is used at once, typically 3-10 seconds after the video opens. The first entry in
+   your language then returns:
+   - an existing human subtitle fitted onto the file's track; or else
+   - an English subtitle from the sites that fits the opening, moved onto it (a whole-length
+     reference): a human subtitle fitted onto that, or its translation; or else
+   - when no subtitle exists anywhere, the translation of the file's own opening, with a note
+     where it ends; the helper then reads the whole track in the background, at three times
+     the pace of playback, and it is translated for the next opening.
+   The next episode of the same torrent is read ahead in the background, at the pace of
+   playback, so it opens in sync at once. Without a helper (or for a file with no English
+   track) the steps above decide, and the viewer is never left without a subtitle: after 45
+   seconds at most the best other subtitle is served.
+
+Long-running anime (One Piece, Naruto...) are split into seasons by Stremio's catalogue but
+numbered straight through on subtitle sites (One Piece "season 13, episode 4" is episode 385):
+when nothing is found by season and episode, the running number is tried. Shows whose later
+seasons are separate titles on the subtitle sites ("The Black Adder" seasons 2-4 are "Blackadder
+II", "Blackadder the Third" and "Blackadder Goes Forth" there) are found by name and year in
+Stremio's catalogue search.
+
+### The helper
+
+No dependencies; Node.js 22 or newer. Files: [`helper/`](helper/). Settings in `helper.env`
+(copy [`helper/helper.env.example`](helper/helper.env.example)): your server's address and
+the same `ADDON_SECRET`.
+
+**On a Windows computer** (reads what it plays, and what other Stremio players on the home
+network play - TV boxes expose their streaming server on port 11470):
+
+1. Copy the `helper` folder somewhere and create `helper.env` there.
+2. Double-click [`start-helper-windows.vbs`](helper/start-helper-windows.vbs) - it runs hidden.
+   To start it at every login, put a shortcut to it in the folder that `shell:startup` opens.
+3. It uses the ffmpeg that comes with Stremio for Windows; nothing else to install.
+
+**On an Android TV box or phone** (so it works away from home, with the computer off) - it runs
+inside [Termux](https://github.com/termux/termux-app) with Termux's ffmpeg (reads MKV and MP4;
+about 660 MB with Node.js). Short on space? `HELPER_READER=js` uses a JavaScript reader
+instead (MKV only, about 165 MB in all):
+
+1. Install Termux and Termux:Boot from their GitHub releases (the Play Store version of Termux
+   is outdated). Open Termux once, then Termux:Boot once.
+2. Copy the `helper` folder and your `helper.env` (with `HELPER_LAN=off`) onto the device and
+   run [`android-setup.sh`](helper/android-setup.sh) in Termux. It upgrades Termux's base
+   packages (needed, or Node.js does not start), installs Node.js and ffmpeg, and starts the
+   helper at every boot.
+3. With network debugging (ADB) enabled on the box, all of this can also be done from a
+   computer.
+
+The server knows which helpers are running and waits for each before giving up on a file, so a
+computer and TV boxes can run helpers at the same time. What a helper sends: the played file's
+name and size, and the text of its English subtitle track - nothing else.
 
 ## Quick start
 
@@ -148,6 +229,58 @@ npm run start:env
 There are no dependencies to install. The server listens on `PORT` (default 7860). Stremio on
 other devices needs to reach it over HTTPS, so put it behind a reverse proxy or a tunnel with a
 certificate.
+
+**Example: a Linux server with Caddy.** Point a name you own at the server (an `A` record, e.g.
+`subs.example.com`), set `HOST=127.0.0.1` so the plain port never faces the network, and add a
+site to `/etc/caddy/Caddyfile` - Caddy gets the certificate by itself:
+
+```
+subs.example.com {
+	reverse_proxy 127.0.0.1:7860 {
+		flush_interval -1
+	}
+}
+```
+
+`flush_interval -1` matters: a subtitle that is still being translated is held open with a
+trickle of blank lines, and those must reach the player at once. A free wildcard-DNS name
+(sslip.io, nip.io) works too, but such services can stop resolving without notice - a name on
+your own domain does not. To run the server as a service, a systemd unit like this one (own
+user, read-only code, a memory cap) is enough:
+
+```ini
+[Service]
+User=stremio-subs
+WorkingDirectory=/opt/stremio-subs/app
+EnvironmentFile=/etc/stremio-subs/stremio-subs.env
+ExecStart=/usr/bin/node --max-old-space-size=128 src/server.js
+Restart=on-failure
+StateDirectory=stremio-subs
+MemoryMax=256M
+ProtectSystem=strict
+ReadWritePaths=/var/lib/stremio-subs
+```
+
+with `CACHE_DIR=/var/lib/stremio-subs/cache` in the env file.
+
+**Everything on one computer (no server elsewhere).** If you watch on a Windows computer and
+have no server or hosting, the addon and the helper can both run on that computer:
+
+1. Install [Node.js](https://nodejs.org) 22 or newer, and download this repository (*Code →
+   Download ZIP*, then unzip).
+2. Copy `.env.example` to `.env` in the same folder and fill in `ADDON_SECRET` and
+   `GEMINI_API_KEY`.
+3. Double-click [`start-local-windows.vbs`](start-local-windows.vbs). It starts the addon on
+   `127.0.0.1:7860` (reachable from this computer only) and the helper, with no window; logs go
+   to `logs\`. To start both at every login, put a shortcut to it in the folder that
+   `shell:startup` opens.
+4. In Stremio for Windows, install `http://127.0.0.1:7860/<ADDON_SECRET>/manifest.json`.
+
+Stremio for desktop accepts an addon at `127.0.0.1` without HTTPS. **Stremio on Android (phones
+and TV boxes) does not:** tested 05.12.2026 with the addon running on the phone itself, the app
+never asked it for the addon. A phone or TV box therefore needs the server at an HTTPS address
+(above). Note also that addons are saved to the Stremio account: every device signed in to it
+gets the `127.0.0.1` address, and finds an addon there only if one runs on that device.
 
 ### 3. Install it in Stremio
 
@@ -213,6 +346,11 @@ explanations.
 | `HINT_FILES` | `3` | Other-language files given to the model as gender hints (`0` = off) |
 | `CAST_LOOKUP` | `on` | Cast list with genders from AniList, for animation |
 | `WIZDOM_ADDON_URL` | public Wizdom addon | Extra source of existing Hebrew subtitles; `off` disables it |
+| `KTUVIT_ADDON_URL` | public Ktuvit addon | Second source of existing Hebrew subtitles; `off` disables it |
+| `SYNC_FIT` | `on` | Pick the subtitle that fits the played file and fix its timing ([details](#sync-to-the-played-file)) |
+| `SYNC_BUDGET_MS` | `4500` | How long the subtitle list may wait for the timing checks |
+| `GEMINI_FALLBACK_MODEL` | - | Model for retries when the main one is overloaded (HTTP 503) or slow; each free-tier model has its own quota, e.g. `gemini-3-flash-preview` |
+| `HOST` | `0.0.0.0` | Address to listen on; `127.0.0.1` behind a reverse proxy on the same machine |
 | `DIAG_ROUTES` | `off` | Diagnostics used by the quality tools - keep off unless you measure |
 | `ADDON_ID` | `community.ai-subtitles.<lang>` | Pins the addon id |
 | `MAX_VARIANTS` | `3` | How many alternative source files are offered |
@@ -249,8 +387,9 @@ Checked on 21 Nov 2026 - prices change, check the providers' pages.
   (`npm test`) fails if any file in the repository looks like it contains a key.
 - **What leaves your server:** subtitle text goes to Gemini (or Google Translate); titles go to
   Cinemeta and AniList; video ids, and the file name, size and hash the player reports for the
-  video (used to match the exact release), go to OpenSubtitles and Wizdom. No information about you or
-  your devices is sent. On Gemini's free tier, Google may use the content to improve its
+  video (used to match the exact release), go to OpenSubtitles, Wizdom and Ktuvit. A helper, if
+  you run one, sends your server only the played file's name and size and the text of its
+  English subtitle track. No information about you or your devices is sent. On Gemini's free tier, Google may use the content to improve its
   products - see its terms.
 - **Diagnostics are off by default.** `DIAG_ROUTES=on` lets the holder of the URL run any prompt
   on your key; switch it on only while measuring.
@@ -265,9 +404,17 @@ Checked on 21 Nov 2026 - prices change, check the providers' pages.
 - **Only Hebrew was measured.** Other languages use the same method but have no numbers;
   beyond Spanish and Arabic they have not been tried.
 - **"Existing" is not "professional".** Listings do not say whether an existing subtitle was made
-  by a person or a machine, and it may be out of sync with your copy.
+  by a person or a machine.
+- **Sync needs evidence.** Timing is fixed only against a file known to fit yours (a hash match,
+  the same release, or the English track a helper read from the file). Without one, the best
+  release-name match is served as it is. A fit from the opening minutes cannot see a cut later
+  in the episode (a different scene length after an ad break), and cannot tell 24 from 23.976
+  fps (0.1 %, about 1.5 s by the end of a half-hour episode); the clear PAL rates (25 fps) it
+  does find. An episode with no subtitle on any site gets only its opening translated the first
+  time it is opened; the whole episode is in sync from the next opening.
 - **No source, no translation.** An episode with no subtitle in any language (often one that
-  has just aired) gets nothing until one appears.
+  has just aired) gets nothing until one appears - unless a helper reads the English track
+  inside the played file (see above).
 - **A failed translation shows a one-line notice** for that viewing. Pick another subtitle and
   come back, or try again a minute later.
 - **The server does not log whether a player downloaded the file**, only that a video was opened
@@ -307,6 +454,9 @@ wording and that test tells you to measure again.
 | `src/sources/` | What exists for a video: source subtitles, existing translations |
 | `src/context/` | What is being translated: title (Cinemeta) and cast with genders (AniList) |
 | `src/hints/` | The same lines in gender-marking languages: picking files, aligning them by time |
+| `src/sync/` | Fitting a subtitle's timing onto a reference (shift, frame rate, cuts); what the player picks |
+| `src/embedded/` | English tracks uploaded by helpers, per played file |
+| `helper/` | The helper for Windows and Android (incl. a JavaScript MKV subtitle reader) |
 | `src/translate/` | Chunking, the request to the model, Gemini, the Google Translate fallback |
 | `src/jobs/` | One job per file, next-episode pre-translation, when a stored file is redone |
 | `src/srt/`, `src/cache/` | Reading and writing subtitle files; storing translations |
@@ -315,7 +465,7 @@ wording and that test tells you to measure again.
 ## Data sources
 
 Subtitles come from [OpenSubtitles](https://www.opensubtitles.org) through Stremio's own
-OpenSubtitles v3 addon, and for Hebrew also from [Wizdom](https://wizdom.xyz). Titles come from
+OpenSubtitles v3 addon, and for Hebrew also from [Wizdom](https://wizdom.xyz) and Ktuvit (through their public Stremio addons). Titles come from
 Stremio's Cinemeta, casts from [AniList](https://anilist.co), and anime id mapping from the
 Anime Kitsu addon. Please respect each service's terms, and keep usage personal.
 

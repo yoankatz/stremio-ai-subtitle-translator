@@ -12,7 +12,10 @@ const defaultStrings = (name) => ({
   addonName: `AI subtitles - ${name}`,
   description: `${name} subtitles translated by AI for any movie, series or anime. Self-hosted.`,
   machineLabel: `${name} - AI translation`,
+  // Existing subtitles whose timing does not fit the file being played.
+  otherReleaseLabel: `${name} - other release`,
   failedNotice: 'The translation did not succeed this time. Pick another subtitle and come back, or try again in a minute.',
+  openingNotice: 'The rest of the subtitles will be ready the next time this episode is opened.',
 });
 
 const defaultPrompt = (name) => ({

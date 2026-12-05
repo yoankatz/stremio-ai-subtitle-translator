@@ -9,7 +9,7 @@ const MAX_ENTRIES = 300;
 
 const cache = new Map(); // "series/tt123" -> { at, meta }
 
-async function loadMeta(type, imdbId) {
+export async function loadMeta(type, imdbId) {
   const key = `${type}/${imdbId}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.meta;

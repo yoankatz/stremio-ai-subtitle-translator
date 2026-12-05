@@ -11,7 +11,9 @@
 import { config } from '../config.js';
 import { target } from '../language/target.js';
 import { CORS, SRT_TYPE, sendSrt, sendText } from '../http/respond.js';
-import { decodeSource, decodeVideo } from '../sources/sourceRef.js';
+import { decodeFileUrl, decodeSource, decodeVideo } from '../sources/sourceRef.js';
+import { fitFor } from '../sync/fitFor.js';
+import { withFit } from './fittedFile.js';
 import { ensureTranslation, getCachedTranslation } from '../jobs/translationJobs.js';
 import { needsUpgrade } from '../jobs/upgradePolicy.js';
 import { noticeSrt } from '../srt/build.js';
@@ -31,16 +33,22 @@ const cacheControlFor = (meta) => `public, max-age=${needsUpgrade(meta) ? 300 : 
 const withTimeout = (promise, ms) =>
   Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('translation timed out')), ms).unref())]);
 
-async function holdUntilReady(res, source, video) {
+// The translation keeps its source file's timing. When the link names a
+// reference made for the file being played, that timing is fitted onto it.
+const fitOnto = (refUrl, source) =>
+  refUrl ? fitFor(refUrl, source.url, { timeoutMs: 15_000 }).catch((error) => (logEvent('fit-failed', { error: error.message }), null)) : Promise.resolve(null);
+
+async function holdUntilReady(res, source, video, refUrl) {
   res.writeHead(200, HELD_HEADERS);
   res.write('\n'); // first byte now, so every proxy on the way flushes the headers
 
   const keepAlive = setInterval(() => res.write('\n'), config.keepAliveMs);
   res.on('close', () => clearInterval(keepAlive));
+  const fitting = fitOnto(refUrl, source);
 
   try {
     const { srt } = await withTimeout(ensureTranslation(source, { priority: 'interactive', video }), config.holdTimeoutMs);
-    res.end(srt);
+    res.end(withFit(srt, await fitting));
   } catch (error) {
     logEvent('file-failed', { error: error.message });
     // The viewer sees this as the only subtitle line, so it says what to do.
@@ -56,16 +64,20 @@ async function holdUntilReady(res, source, video) {
  *   belongs to. It is what lets a translation started from the link alone
  *   (after a restart, or when the viewer picks the machine translation
  *   later) still get its context. Links issued before it existed do without.
+ *   encodedRef (optional) = a reference file timed for the file being played;
+ *   the translation's timing is fitted onto it.
  */
-export async function subtitleFile(req, res, { encodedSource, lang, encodedVideo }) {
+export async function subtitleFile(req, res, { encodedSource, lang, encodedVideo, encodedRef }) {
   const source = decodeSource(encodedSource, lang);
   if (!source) return sendText(res, 400, 'bad subtitle reference');
   const video = encodedVideo ? decodeVideo(encodedVideo) : null;
+  const refUrl = encodedRef ? decodeFileUrl(encodedRef) : null;
+  if (encodedRef && !refUrl) return sendText(res, 400, 'bad subtitle reference');
 
   const cached = await getCachedTranslation(source);
-  if (cached) return sendSrt(res, cached.srt, { 'Cache-Control': cacheControlFor(cached.meta) });
+  if (cached) return sendSrt(res, withFit(cached.srt, await fitOnto(refUrl, source)), { 'Cache-Control': cacheControlFor(cached.meta) });
 
   // A HEAD probe must not start a held download.
   if (req.method === 'HEAD') return sendSrt(res, '', { 'Cache-Control': 'no-store' });
-  return holdUntilReady(res, source, video);
+  return holdUntilReady(res, source, video, refUrl);
 }

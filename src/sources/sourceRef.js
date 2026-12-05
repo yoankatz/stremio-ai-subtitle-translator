@@ -4,6 +4,7 @@
 // validated on the way back.
 
 import { createHash } from 'node:crypto';
+import { config } from '../config.js';
 import { target } from '../language/target.js';
 
 // Only hosts we fetch sources from. Keeps the endpoint from being used to
@@ -27,6 +28,34 @@ export function decodeSource(encoded, lang) {
     const url = new URL(Buffer.from(encoded, 'base64url').toString('utf8'));
     if (url.protocol !== 'https:' || !ALLOWED_HOST.test(url.hostname) || !LANG.test(lang)) return null;
     return { url: url.href, lang };
+  } catch {
+    return null;
+  }
+}
+
+// Hosts whose subtitle files may be downloaded for a timing fit: the
+// OpenSubtitles files (strem.io) and the configured Hebrew sources.
+const hostOf = (base) => {
+  try {
+    return base ? new URL(base).hostname : '';
+  } catch {
+    return '';
+  }
+};
+const FIT_HOSTS = [hostOf(config.wizdomBase), hostOf(config.ktuvitBase)].filter(Boolean);
+
+export const encodeUrl = (url) => Buffer.from(url, 'utf8').toString('base64url');
+
+/**
+ * A subtitle file URL as it travels in a fitted-file link.
+ * @returns {string|null} the URL, or null when it is not one of the allowed subtitle hosts
+ */
+export function decodeFileUrl(encoded) {
+  try {
+    const url = new URL(Buffer.from(String(encoded), 'base64url').toString('utf8'));
+    if (url.protocol !== 'https:') return null;
+    if (!ALLOWED_HOST.test(url.hostname) && !FIT_HOSTS.includes(url.hostname)) return null;
+    return url.href;
   } catch {
     return null;
   }

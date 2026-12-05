@@ -8,6 +8,9 @@ import { BodyError, readJsonBody } from './readBody.js';
 import { manifest } from '../routes/manifest.js';
 import { subtitlesList } from '../routes/subtitlesList.js';
 import { subtitleFile } from '../routes/subtitleFile.js';
+import { fittedFile } from '../routes/fittedFile.js';
+import { bestFile } from '../routes/bestFile.js';
+import { embeddedPending, embeddedUpload } from '../routes/embeddedRoutes.js';
 import { selfTest, status } from '../routes/status.js';
 import { diagGemini, diagModels } from '../routes/diagGemini.js';
 import { logEvent } from '../util/log.js';
@@ -60,6 +63,14 @@ async function routeDiag(req, res, [tool]) {
 
 async function routePrivate(req, res, [route, ...rest]) {
   if (route === 'diag') return routeDiag(req, res, rest);
+
+  // The device helper: GET /embedded/pending, POST /embedded/<key>
+  if (route === 'embedded' && rest.length === 1) {
+    if (rest[0] === 'pending' && req.method === 'GET') return embeddedPending(req, res);
+    if (req.method === 'POST') return embeddedUpload(req, res, rest[0]);
+    return sendText(res, 405, 'method not allowed');
+  }
+
   // Everything below is read-only.
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'method not allowed');
 
@@ -78,10 +89,25 @@ async function routePrivate(req, res, [route, ...rest]) {
     return sendJson(res, 200, body, { 'Cache-Control': 'max-age=60' });
   }
 
-  // /sub/<encoded source>/<source lang>/<encoded video>/translated.srt
+  // /sub/<encoded source>/<source lang>/<encoded video>[/<encoded reference>]/translated.srt
   // (links issued by version 1.0 have no video segment and still work)
-  if (route === 'sub' && (rest.length === 3 || rest.length === 4)) {
-    return subtitleFile(req, res, { encodedSource: rest[0], lang: rest[1], encodedVideo: rest.length === 4 ? rest[2] : undefined });
+  if (route === 'sub' && rest.length >= 3 && rest.length <= 5) {
+    return subtitleFile(req, res, {
+      encodedSource: rest[0],
+      lang: rest[1],
+      encodedVideo: rest.length >= 4 ? rest[2] : undefined,
+      encodedRef: rest.length === 5 ? rest[3] : undefined,
+    });
+  }
+
+  // /fit/<encoded file>/<encoded reference>/fitted.srt - an existing file, timing fitted
+  if (route === 'fit' && rest.length === 3) {
+    return fittedFile(req, res, { encodedFile: rest[0], encodedRef: rest[1] });
+  }
+
+  // /best/<encoded video>/<encoded extra>/best.srt - the entry the player picks by itself
+  if (route === 'best' && rest.length === 3) {
+    return bestFile(req, res, { encodedVideo: rest[0], encodedExtra: rest[1] });
   }
 
   return sendText(res, 404, 'not found');
