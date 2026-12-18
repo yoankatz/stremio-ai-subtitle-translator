@@ -8,7 +8,9 @@
 
 import { fetchWithTimeout } from '../util/fetchWithTimeout.js';
 
-const TIMEOUT_MS = 4_000;
+// Long enough for a first ask that is slow but answers: the caller does not
+// wait this long (languageSources.js), the cache keeps a late answer.
+const TIMEOUT_MS = 8_000;
 const TAG = /^\[[^\]]*\]\s*/; // "[KTUVIT]Release.Name" -> "Release.Name"
 
 /** Host names only - the addon's files must come from the addon itself. */

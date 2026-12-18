@@ -5,6 +5,7 @@
 // nothing from it, and the others still count.
 
 import { config } from '../config.js';
+import { within } from '../http/held.js';
 import { target } from '../language/target.js';
 import { logEvent } from '../util/log.js';
 import { listWizdom } from './wizdom.js';
@@ -47,27 +48,52 @@ export const mergeSourceLists = (lists) => withoutRepeats(interleave(lists));
 // The same video is asked about several times within a minute (the list, the
 // timing check, the translation hints). A complete answer is kept for ten
 // minutes. An answer with a site missing is kept for one: the site is tried
-// again soon, but the asks right behind it do not each wait for it to time
-// out (Ktuvit timed out on three episodes in a row once, 18.12.2026).
+// again soon, but the asks right behind it do not each wait for it again.
 const TTL_MS = 10 * 60 * 1000;
 const PARTIAL_TTL_MS = 60 * 1000;
 const MAX_ENTRIES = 200;
 const cache = new Map(); // key -> { at, ttl, files }
 
-async function askAll(query) {
-  let complete = true;
-  const lists = await Promise.all(
-    sourcesFor(target.code).map(async ({ origin, list }) => {
-      try {
-        return await list(query);
-      } catch (error) {
-        complete = false;
-        logEvent(`${origin}-failed`, { videoId: query.videoId, error: error.message });
-        return [];
-      }
-    }),
-  );
-  return { files: mergeSourceLists(lists), complete };
+// A site's first ask about a title can be slow: from the server, Ktuvit took
+// more than 4 s on 5 of 43 first asks (popular films, 18.12.2026), so every
+// list for them waited the full 4 s. Nobody waits longer than this now; a
+// site that answers later still fills the cache for the next ask.
+const WAIT_MS = 2_000;
+
+function remember(key, files, complete) {
+  cache.delete(key); // re-inserted last, so the oldest entry is the one let go
+  cache.set(key, { at: Date.now(), ttl: complete ? TTL_MS : PARTIAL_TTL_MS, files });
+  if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value);
+}
+
+/** One site's list, or null when it failed. */
+function askOne({ origin, list }, query) {
+  return list(query).catch((error) => {
+    logEvent(`${origin}-failed`, { videoId: query.videoId, error: error.message });
+    return null;
+  });
+}
+
+const merged = (lists) => mergeSourceLists(lists.map((l) => l || []));
+
+/** Asks every site, remembers the answer under `key`, returns the files. */
+async function askAll(query, key) {
+  const asks = sourcesFor(target.code).map((source) => askOne(source, query));
+  const all = Promise.all(asks);
+  const inTime = await within(all, WAIT_MS);
+  if (inTime.done) {
+    const files = merged(inTime.value);
+    remember(key, files, inTime.value.every(Boolean));
+    return files;
+  }
+
+  // Late: answer with the sites that are in, and keep the full answer when
+  // it comes (registered after, so it is never overwritten by this one).
+  const inNow = await Promise.all(asks.map((ask) => within(ask, 0)));
+  const files = merged(inNow.map((r) => (r.done ? r.value : null)));
+  remember(key, files, false);
+  all.then((lists) => remember(key, merged(lists), lists.every(Boolean)));
+  return files;
 }
 
 /**
@@ -80,11 +106,7 @@ export async function listLanguageSource(query) {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.files;
 
-  const { files, complete } = await askAll(query);
-  cache.delete(key); // re-inserted last, so the oldest entry is the one let go
-  cache.set(key, { at: Date.now(), ttl: complete ? TTL_MS : PARTIAL_TTL_MS, files });
-  if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value);
-  return files;
+  return askAll(query, key);
 }
 
 /** Host names this server may fetch target-language files from (exact names, from the settings). */
