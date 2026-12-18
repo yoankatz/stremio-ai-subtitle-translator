@@ -8,6 +8,7 @@ import { BodyError, readJsonBody } from './readBody.js';
 import { manifest } from '../routes/manifest.js';
 import { subtitlesList } from '../routes/subtitlesList.js';
 import { subtitleFile } from '../routes/subtitleFile.js';
+import { existingFile } from '../routes/existingFile.js';
 import { selfTest, status } from '../routes/status.js';
 import { diagGemini, diagModels } from '../routes/diagGemini.js';
 import { logEvent } from '../util/log.js';
@@ -88,6 +89,11 @@ async function routePrivate(req, res, [route, ...rest]) {
       encodedVideo: rest.length >= 4 ? rest[2] : undefined,
       encodedExtra: rest.length === 5 ? rest[3] : undefined,
     });
+  }
+
+  // /fit/<encoded file>/<lang>/<encoded video>/<encoded played file>/subtitle.srt
+  if (route === 'fit' && rest.length === 5) {
+    return existingFile(req, res, { encodedUrl: rest[0], lang: rest[1], encodedVideo: rest[2], encodedExtra: rest[3] });
   }
 
   return sendText(res, 404, 'not found');

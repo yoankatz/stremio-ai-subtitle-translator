@@ -5,6 +5,7 @@
 
 import { fetchWithTimeout, sleep } from '../util/fetchWithTimeout.js';
 import { createSemaphore } from '../util/semaphore.js';
+import { decodeSubtitleBytes } from '../srt/decodeBytes.js';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 120;
@@ -43,13 +44,13 @@ export function cachedText(url) {
   return hit && Date.now() - hit.at < TTL_MS ? hit.text : undefined;
 }
 
-async function download(url, timeoutMs) {
+async function download(url, { timeoutMs, lang }) {
   for (let attempt = 0; ; attempt++) {
     const res = await fetchWithTimeout(url, { timeoutMs });
     if (res.ok) {
-      const text = await res.text();
-      if (text.length > MAX_BYTES) throw new FileError('subtitle file too large', { permanent: true });
-      return text;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.length > MAX_BYTES) throw new FileError('subtitle file too large', { permanent: true });
+      return decodeSubtitleBytes(bytes, lang);
     }
     // 429 and 5xx pass; 4xx (removed file, OpenSubtitles' 469) will not.
     const passing = res.status === 429 || res.status >= 500;
@@ -60,15 +61,16 @@ async function download(url, timeoutMs) {
 
 /**
  * @param {string} url
- * @param {{timeoutMs?:number}} [options]
+ * @param {{timeoutMs?:number, lang?:string}} [options] lang = the file's language,
+ *   which says how to read a file that is not UTF-8 (src/srt/decodeBytes.js)
  * @returns {Promise<string>} the file's text; throws when it cannot be had
  */
-export function fetchText(url, { timeoutMs = 8_000 } = {}) {
+export function fetchText(url, { timeoutMs = 8_000, lang } = {}) {
   const hit = cachedText(url);
   if (hit !== undefined) return Promise.resolve(hit);
   if (inFlight.has(url)) return inFlight.get(url);
 
-  const job = runLimited(() => download(url, timeoutMs))
+  const job = runLimited(() => download(url, { timeoutMs, lang }))
     .then((text) => (remember(url, text), text))
     .finally(() => inFlight.delete(url));
   inFlight.set(url, job);

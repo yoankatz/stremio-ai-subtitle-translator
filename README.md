@@ -30,14 +30,17 @@ Russian and many other languages need to know in almost every sentence.
 - [Measuring translation quality](#measuring-translation-quality)
 - [Development](#development)
 - [Data sources](#data-sources)
+- [Thanks](#thanks)
 - [Licence](#licence)
 
 ## What it does
 
 - **Existing subtitles first.** If a subtitle in your language already exists (OpenSubtitles,
-  and Wizdom for Hebrew), it is listed first under your language and picked automatically.
-  The AI translation is still offered as a separate entry, and is only made if you choose it.
-  That helps when the existing file is out of sync with your copy of the video.
+  and Wizdom and Ktuvit for Hebrew), it is listed first under your language and picked
+  automatically. Its timing is checked too: one made for another release is moved onto your
+  copy's timing when the check is sure, or set aside under its own label
+  ([details](#existing-subtitles)). The AI translation is still offered as a separate entry,
+  and is only made if you choose it.
 - **AI translation when nothing exists.** The addon takes the best source subtitle (English if
   there is one), translates it with Gemini and lists it under your language, so the player
   picks it by itself.
@@ -53,6 +56,9 @@ Russian and many other languages need to know in almost every sentence.
   background.
 - **Anime included.** Works with regular ids (`tt…`) and anime ids (`kitsu:`, `mal:`,
   `anilist:`, `anidb:`), so subtitles also appear for videos opened from anime catalogues.
+  When an episode finds nothing under its season numbering, the same episode is looked up
+  under its running number (season 2 episode 1 of a 32-episode first season is episode 33),
+  and the other way round.
 - **A fallback.** Without a Gemini key, or when Gemini is busy, Google Translate is used
   instead (plainer, and blind to gender). It can be switched off.
 
@@ -113,9 +119,11 @@ So before anything is translated, once for each played file (`src/sync/`):
 2. **Does the source fit it?** The source is compared with several files of that group. If it
    fits as it is, it is translated as it is. If it agrees as it is with any other listed file,
    it belongs to a real release of its own (which may be the one playing) and is also left as
-   it is: only a source that agrees with no other file at all is moved. Such a source, if it
-   fits once shifted and/or sped up or slowed down - any speed between 0.90 and 1.10, not just
-   the standard frame-rate ratios - is translated and then moved onto the right timing.
+   it is: only a source that agrees with no other file at all is moved. When the timing came
+   from a file matched to the played file's hash, the playing release is known for certain and
+   this exception does not apply. A source to be moved, if it fits once shifted and/or sped up
+   or slowed down - any speed between 0.90 and 1.10, not just the standard frame-rate ratios -
+   is translated and then moved onto the right timing.
 3. **If no source fits,** a correctly timed file from the group is translated instead, even
    if it is not in English (English first, then the most widely translated languages).
 4. **If nothing can be told** (too few files, no majority, a source that could not be
@@ -133,6 +141,35 @@ files in seven other languages agreed with each other. The check found the speed
 next to where the other files have it (1:06-1:07). Measured against one other episode
 (episode 2), the same English file scores at most 0.17 - far below the 0.35 needed to count
 as a fit. On ten other popular videos checked the same day, the check moved nothing.
+
+### Existing subtitles
+
+Subtitles that already exist in your language are served through your server too, and judged
+by the same rules against the same files:
+
+- **As they are** when they agree with another listed file (any language, any site - their
+  release is a real one) or with the played file itself.
+- **Moved** onto the played file's timing when the check is sure they were made for another
+  release - in practice, when the played file's hash matched a file. The file as published
+  stays in the list under its own label ("original timing").
+- **Set aside** under an "other release" label only when they score as low as another
+  episode does, so the player does not pick them by itself. If none is left, the AI
+  translation is listed first instead.
+- **As published** in every unclear case. Human subtitles split and merge lines their own
+  way, so a right file can score below what a move needs; that is no proof it is wrong.
+
+Measured in December 2026 on 13 popular titles: 5 had existing Hebrew files and a timing that
+could be told, and each of their 19 Hebrew files agreed with some other listed file - once the
+other Hebrew files counted too (before they did, one Spirited Away file would have been moved).
+So without a hash match, nothing is moved in practice. No real hash match came up in these
+checks; simulated ones (each English release taken in turn as the played file, 10 titles, 65
+verdicts) moved 17 files, and where the move could be compared with the English file of the
+same release it agreed to within about a second. On a film with a speed change, a speed
+difference of 0.0002 still adds up to about 2 seconds by the end. Whatever goes wrong,
+you get the file as published: when the check takes longer than about ten seconds, or the
+server cannot download the file (then the player is sent to the site itself). Files are passed
+on as UTF-8, so an older file saved in its language's Windows encoding no longer shows as
+symbols.
 
 ## Quick start
 
@@ -255,8 +292,11 @@ explanations.
 | `HINT_FILES` | `3` | Other-language files given to the model as gender hints (`0` = off) |
 | `CAST_LOOKUP` | `on` | Cast list with genders from AniList, for animation |
 | `WIZDOM_ADDON_URL` | public Wizdom addon | Extra source of existing Hebrew subtitles; `off` disables it |
+| `KTUVIT_ADDON_URL` | public Ktuvit addon | Another source of existing Hebrew subtitles; `off` disables it |
 | `SYNC_CHECK` | `on` | The [timing check](#timing-check) before translating |
 | `SYNC_MAX_FILES` | `16` | How many listed subtitle files the timing check downloads and compares |
+| `FIT_EXISTING` | `on` | Existing subtitles go through the [same check](#existing-subtitles); `off` = straight from the sites |
+| `RUNNING_EPISODES` | `on` | Look an episode up under its running number when its season numbering finds nothing |
 | `DIAG_ROUTES` | `off` | Diagnostics used by the quality tools - keep off unless you measure |
 | `ADDON_ID` | `community.ai-subtitles.<lang>` | Pins the addon id |
 | `MAX_VARIANTS` | `3` | How many alternative source files are offered |
@@ -282,8 +322,8 @@ Checked on 21 Nov 2026 - prices change, check the providers' pages.
 - **Hosting.** The server is small (about 110 MB of memory, almost no CPU when idle). On
   [Railway](https://railway.com/pricing) the author's server used about USD 0.13 in its first
   week of personal use (usage only; a plan fee, if any, is separate). Any always-on host with a few hundred MB of memory will do.
-- Everything else it uses (OpenSubtitles through Stremio's addon, Cinemeta, AniList, Wizdom) is
-  free.
+- Everything else it uses (OpenSubtitles through Stremio's addon, Cinemeta, AniList, Wizdom,
+  Ktuvit) is free.
 
 ## Privacy and security
 
@@ -293,7 +333,7 @@ Checked on 21 Nov 2026 - prices change, check the providers' pages.
   (`npm test`) fails if any file in the repository looks like it contains a key.
 - **What leaves your server:** subtitle text goes to Gemini (or Google Translate); titles go to
   Cinemeta and AniList; video ids, and the file name, size and hash the player reports for the
-  video (used to match the exact release), go to OpenSubtitles and Wizdom. No information about you or
+  video (used to match the exact release), go to OpenSubtitles, Wizdom and Ktuvit. No information about you or
   your devices is sent. On Gemini's free tier, Google may use the content to improve its
   products - see its terms.
 - **Diagnostics are off by default.** `DIAG_ROUTES=on` lets the holder of the URL run any prompt
@@ -309,8 +349,14 @@ Checked on 21 Nov 2026 - prices change, check the providers' pages.
 - **Only Hebrew was measured.** Other languages use the same method but have no numbers;
   beyond Spanish and Arabic they have not been tried.
 - **"Existing" is not "professional".** Listings do not say whether an existing subtitle was made
-  by a person or a machine, and it may be out of sync with your copy. The timing check does not
-  look at existing subtitles yet - only at what is about to be translated.
+  by a person or a machine. Its timing is checked, but without a hash match a file that agrees
+  with any other listed file is left as it is - which is almost always.
+- **The file name is not used to pick a release.** Stremio also sends the played file's name;
+  matching it against release names is not done yet (the Hebrew sites do order their own lists
+  by it).
+- **Running numbers, not split shows.** An episode is also looked up under its running number,
+  but a season that a catalogue lists as a separate show is not searched for: a name search
+  finds spin-offs and parodies far more often than a next season.
 - **The timing check needs company.** It decides by what several files agree on, so an episode
   with only two or three listed files (common for brand-new anime) is translated as before.
   If most files were made for one release and you play another, the majority is followed;
@@ -362,7 +408,7 @@ wording and that test tells you to measure again.
 | `src/sources/` | What exists for a video: source subtitles, existing translations |
 | `src/context/` | What is being translated: title (Cinemeta) and cast with genders (AniList) |
 | `src/hints/` | The same lines in gender-marking languages: picking files, aligning them by time |
-| `src/sync/` | The timing check: which timing belongs to the played file, fitting a source onto it |
+| `src/sync/` | The timing check: which timing belongs to the played file, fitting a source or an existing subtitle onto it |
 | `src/translate/` | Chunking, the request to the model, Gemini, the Google Translate fallback |
 | `src/jobs/` | One job per file, next-episode pre-translation, when a stored file is redone |
 | `src/srt/`, `src/cache/` | Reading and writing subtitle files; storing translations |
@@ -371,9 +417,19 @@ wording and that test tells you to measure again.
 ## Data sources
 
 Subtitles come from [OpenSubtitles](https://www.opensubtitles.org) through Stremio's own
-OpenSubtitles v3 addon, and for Hebrew also from [Wizdom](https://wizdom.xyz). Titles come from
+OpenSubtitles v3 addon, and for Hebrew also from [Wizdom](https://wizdom.xyz) and
+[Ktuvit](https://www.ktuvit.me) through their public Stremio addons. Titles come from
 Stremio's Cinemeta, casts from [AniList](https://anilist.co), and anime id mapping from the
 Anime Kitsu addon. Please respect each service's terms, and keep usage personal.
+
+## Thanks
+
+Several ideas in the timing check, and in the version after it, came from **Kobi**
+([Chy79](https://github.com/Chy79)), who built his own version of this addon
+([his fork](https://github.com/Chy79/stremio-ai-subtitle-translator)): checking the source
+against the other subtitle files before translating, moving existing subtitles onto the played
+file's timing too, Ktuvit as a Hebrew source, and running episode numbers. The code here was
+written separately; the ideas came from him. Thank you, Kobi.
 
 ## Licence
 

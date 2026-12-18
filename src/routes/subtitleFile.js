@@ -2,15 +2,13 @@
 //
 // TV players download a subtitle once and keep whatever came back, so a
 // "still translating" placeholder would stay on screen for the whole
-// episode. Instead the request is held open until the real file is ready.
-// Two things keep the player from giving up while it waits:
-//   1. headers leave immediately (Stremio's own server allows 10 s for them);
-//   2. a blank line is sent every couple of seconds, so no read timeout
-//      fires. Blank lines before the first cue are valid in SRT.
+// episode. Instead the request is held open until the real file is ready
+// (http/held.js).
 
 import { config } from '../config.js';
 import { target } from '../language/target.js';
-import { CORS, SRT_TYPE, sendSrt, sendText } from '../http/respond.js';
+import { sendSrt, sendText } from '../http/respond.js';
+import { holdOpen, within } from '../http/held.js';
 import { decodeExtra, decodeSource, decodeVideo } from '../sources/sourceRef.js';
 import { timingPlan } from '../sync/timingPlan.js';
 import { isSettled, servingFor } from '../sync/serving.js';
@@ -20,13 +18,6 @@ import { ensureTranslation, getCachedTranslation } from '../jobs/translationJobs
 import { needsUpgrade } from '../jobs/upgradePolicy.js';
 import { noticeSrt } from '../srt/build.js';
 import { logEvent } from '../util/log.js';
-
-const HELD_HEADERS = {
-  ...CORS,
-  'Content-Type': SRT_TYPE,
-  'Cache-Control': 'no-store',
-  'X-Accel-Buffering': 'no', // ask reverse proxies not to buffer the trickle
-};
 
 // A file that is about to be made again must not sit in a client's cache for
 // a day, or the better version would not be seen.
@@ -41,22 +32,13 @@ const withTimeout = (promise, ms) =>
 const PLAN_QUICK_MS = 2_500;
 const PLAN_HELD_MS = 25_000;
 
-/** Resolves to {done, value}: whether the promise settled within ms. */
-const within = (promise, ms) =>
-  Promise.race([promise.then((value) => ({ done: true, value })), new Promise((resolve) => setTimeout(() => resolve({ done: false }), ms).unref())]);
-
 function logTiming(requested, serving, video) {
   if (serving.why === 'no-plan' || (serving.why === 'fits' && isIdentity(serving.fit))) return;
   logEvent('file-timing', { videoId: video?.videoId, decision: serving.why, source: serving.source.lang, timing: describeFit(serving.fit), replaced: serving.source.url !== requested.url });
 }
 
 async function holdUntilReady(res, requested, video, plan) {
-  res.writeHead(200, HELD_HEADERS);
-  res.write('\n'); // first byte now, so every proxy on the way flushes the headers
-
-  const keepAlive = setInterval(() => res.write('\n'), config.keepAliveMs);
-  res.on('close', () => clearInterval(keepAlive));
-
+  const stopTrickle = holdOpen(res);
   try {
     const settled = await within(plan, PLAN_HELD_MS);
     const serving = servingFor(settled.done ? settled.value : null, requested);
@@ -69,7 +51,7 @@ async function holdUntilReady(res, requested, video, plan) {
     // The viewer sees this as the only subtitle line, so it says what to do.
     res.end(noticeSrt(target.strings.failedNotice, { rtl: target.rtl }));
   } finally {
-    clearInterval(keepAlive);
+    stopTrickle();
   }
 }
 

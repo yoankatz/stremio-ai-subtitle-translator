@@ -8,8 +8,8 @@
 
 import { config } from '../config.js';
 import { target } from '../language/target.js';
-import { listOpenSubtitles } from '../sources/opensubtitlesV3.js';
-import { pickSources } from '../sources/pickSources.js';
+import { findSubtitles } from '../sources/catalog.js';
+import { pickExisting } from '../sources/existingTranslations.js';
 import { logEvent } from '../util/log.js';
 import { downloadFiles } from './downloadFiles.js';
 import { chooseReference } from './reference.js';
@@ -23,6 +23,13 @@ const MAX_PLANS = 300;
 
 const plans = new Map(); // key -> { at, incomplete, promise }
 
+const isFresh = (entry) => Date.now() - entry.at < (entry.incomplete ? RETRY_AFTER_MS : TTL_MS);
+
+/** Plans keep every checked file's timings, so expired ones are let go rather than kept until 300 pile up. */
+function sweepExpired() {
+  for (const [key, entry] of plans) if (!isFresh(entry)) plans.delete(key);
+}
+
 /** Which listed files to download: hash matches, then the sources, then the rest. */
 function filesToCheck(available, sources) {
   const seen = new Set();
@@ -30,14 +37,32 @@ function filesToCheck(available, sources) {
   return ordered.filter((s) => !seen.has(s.url) && seen.add(s.url)).slice(0, config.syncMaxFiles);
 }
 
+// Target-language files downloaded for judging the ones the player is
+// offered: those, plus a few more as possible siblings. On the 5 titles
+// measured (18.12.2026), every Hebrew file offered had a sibling once the
+// first five or six Hebrew files counted; with only the three offered, one
+// Spirited Away file had none.
+const EXISTING_CHECKED = 6;
+
+/**
+ * The target-language files, downloaded for judging them later
+ * (existingVerdict.js). They take no part in finding the reference: two
+ * copies of one file on two sites would count twice.
+ */
+function downloadExisting(available, extra) {
+  if (!config.fitExisting) return Promise.resolve([]);
+  const existing = pickExisting(available, extra, { max: EXISTING_CHECKED, codes: target.codes });
+  return downloadFiles(existing.map((e) => ({ url: e.url, lang: target.code })));
+}
+
 async function buildPlan(video, extra) {
   const startedAt = Date.now();
-  const available = await listOpenSubtitles({ ...video, extra });
-  const sources = pickSources(available, config.maxVariants, target.codes);
+  const found = await findSubtitles({ ...video, extra });
+  const { available, sources } = found;
   if (!sources.length && !available.length) return null;
 
   const checked = filesToCheck(available, sources);
-  const files = await downloadFiles(checked);
+  const [files, existingFiles] = await Promise.all([downloadFiles(checked), downloadExisting(available, found.extra)]);
   const downloaded = files.filter((f) => f.starts.length).length;
   const missingForNow = files.filter((f) => f.missing === 'for-now').length;
   // Files missing only for the moment might have changed the decision: the
@@ -45,12 +70,23 @@ async function buildPlan(video, extra) {
   // players are not told to keep the result for a day. Files that are gone
   // for good change nothing on a retry, so they do not count.
   const incomplete = missingForNow > 0;
+  // An existing subtitle missing for the moment holds back only the verdicts
+  // on existing subtitles (existingVerdict.js), but the plan is built again
+  // soon all the same, so that file gets its turn.
+  const existingMissing = existingFiles.some((f) => f.missing === 'for-now');
   const reference = chooseReference(files);
   const reasons = [...new Set(files.filter((f) => f.missing).map((f) => `${f.missing}: ${f.reason}`))];
-  const base = { videoId: video.videoId, listed: checked.length, downloaded, missingForNow, ...(reasons.length && { missing: reasons }) };
+  const base = {
+    videoId: video.videoId,
+    listed: checked.length,
+    downloaded,
+    missingForNow,
+    ...(existingFiles.length && { existing: existingFiles.length, existingMissing }),
+    ...(reasons.length && { missing: reasons }),
+  };
   if (!reference) {
     logEvent('timing-plan', { ...base, reference: 'none', ms: Date.now() - startedAt });
-    return { reference: null, chosen: null, verdicts: new Map(), incomplete };
+    return { reference: null, chosen: null, verdicts: new Map(), incomplete, existingMissing };
   }
 
   const byUrl = new Map(files.map((f) => [f.url, f]));
@@ -69,7 +105,17 @@ async function buildPlan(video, extra) {
     ...(choice !== decided && { heldBack: `${decided.why} ${decided.chosen?.lang ?? '-'} ${describeFit(decided.fit)}` }),
     ms: Date.now() - startedAt,
   });
-  return { reference: reference.kind, chosen: choice.chosen, fit: choice.fit, verdicts: choice.verdicts, incomplete };
+  return {
+    reference: reference.kind,
+    chosen: choice.chosen,
+    fit: choice.fit,
+    verdicts: choice.verdicts,
+    incomplete,
+    existingMissing,
+    // What the decision was measured against, for judging the existing
+    // target-language subtitles of the same video (existingVerdict.js).
+    basis: { reference, files, existingFiles },
+  };
 }
 
 /**
@@ -82,12 +128,13 @@ export function timingPlan(video, extra) {
   if (!config.syncCheck || !video) return Promise.resolve(null);
   const key = `${video.type}/${video.videoId}|${extra || ''}`;
   const hit = plans.get(key);
-  if (hit && Date.now() - hit.at < (hit.incomplete ? RETRY_AFTER_MS : TTL_MS)) return hit.promise;
+  if (hit && isFresh(hit)) return hit.promise;
 
+  sweepExpired();
   const entry = { at: Date.now(), incomplete: true };
   entry.promise = buildPlan(video, extra)
     .then((plan) => {
-      entry.incomplete = !plan || plan.incomplete;
+      entry.incomplete = !plan || plan.incomplete || plan.existingMissing;
       return plan;
     })
     .catch((error) => {

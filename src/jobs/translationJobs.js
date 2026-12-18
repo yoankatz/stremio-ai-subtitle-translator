@@ -38,7 +38,7 @@ async function produce(source, priority, video, fit = IDENTITY) {
   const startedAt = Date.now();
   // The context lookups do not need the cues, so they run during the download.
   const started = startContext(video);
-  const cues = parseSubtitles(await sourceText(source.url));
+  const cues = parseSubtitles(await sourceText(source.url, source.lang));
   if (!cues.length) throw new Error('source subtitle has no readable lines');
   if (cues.length > MAX_CUES) throw new Error('source subtitle has too many lines');
 
@@ -50,10 +50,10 @@ async function produce(source, priority, video, fit = IDENTITY) {
 }
 
 /** The timing check usually downloaded the source a moment ago. */
-async function sourceText(url) {
+async function sourceText(url, lang) {
   const hit = cachedText(url);
   if (hit !== undefined) return hit;
-  const text = await downloadSource(url);
+  const text = await downloadSource(url, lang);
   rememberText(url, text);
   return text;
 }

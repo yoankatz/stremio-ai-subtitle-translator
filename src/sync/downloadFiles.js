@@ -27,10 +27,14 @@ const startsOf = (text) =>
 /** A short, loggable reason (never a URL). */
 const reasonOf = (error) => (error?.name === 'TimeoutError' ? 'timeout' : String(error?.message || error).replace(/https?:\S+/g, '').slice(0, 40));
 
-/** @returns {Promise<{starts:number[], missing?:'gone'|'for-now', reason?:string}>} */
-async function fetchStarts(url) {
+/**
+ * The language goes with the download: the text is kept for the translation
+ * and for serving, and a file that is not UTF-8 is read by its language.
+ * @returns {Promise<{starts:number[], missing?:'gone'|'for-now', reason?:string}>}
+ */
+async function fetchStarts(url, lang) {
   try {
-    return { starts: startsOf(await fetchText(url, { timeoutMs: DOWNLOAD_TIMEOUT_MS })), missing: undefined, reason: undefined };
+    return { starts: startsOf(await fetchText(url, { timeoutMs: DOWNLOAD_TIMEOUT_MS, lang })), missing: undefined, reason: undefined };
   } catch (error) {
     return { starts: [], missing: isPassingFailure(error) ? 'for-now' : 'gone', reason: reasonOf(error) };
   }
@@ -42,14 +46,14 @@ async function fetchStarts(url) {
  */
 export async function downloadFiles(listed) {
   const files = await Promise.all(
-    listed.map(async (s) => ({ url: s.url, lang: s.lang, hash: s.m === 'h', ...(await fetchStarts(s.url)) })),
+    listed.map(async (s) => ({ url: s.url, lang: s.lang, hash: s.m === 'h', ...(await fetchStarts(s.url, s.lang)) })),
   );
 
   for (const delay of RETRY_DELAYS_MS) {
     const retry = files.filter((f) => f.missing === 'for-now');
     if (!retry.length) break;
     await sleep(delay);
-    const again = await Promise.all(retry.map((f) => fetchStarts(f.url)));
+    const again = await Promise.all(retry.map((f) => fetchStarts(f.url, f.lang)));
     retry.forEach((file, i) => Object.assign(file, again[i]));
   }
   return files;

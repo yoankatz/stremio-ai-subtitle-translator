@@ -8,8 +8,7 @@
 // out, and "incomplete" records that a later try could do better.
 
 import { config } from '../config.js';
-import { listOpenSubtitles } from '../sources/opensubtitlesV3.js';
-import { listLanguageSource } from '../sources/catalog.js';
+import { listAvailable, listTargetLanguage } from '../sources/listings.js';
 import { loadShowContext } from '../context/showContext.js';
 import { gatherHints } from '../hints/gatherHints.js';
 import { fetchText } from '../sources/fileCache.js';
@@ -29,10 +28,10 @@ export function startContext(video) {
   const failedTo = (fallback) => () => ({ ...fallback, failed: true });
   return {
     video,
-    listing: listOpenSubtitles(video).then((subtitles) => ({ subtitles, failed: false }), failedTo({ subtitles: [] })),
+    listing: listAvailable(video).then((subtitles) => ({ subtitles, failed: false }), failedTo({ subtitles: [] })),
     // Existing files in the target language are the best hint there is, when
-    // they fit. listLanguageSource never throws; it marks them as such itself.
-    extra: listLanguageSource(video).then((files) => files.map((file) => ({ ...file, lang: config.targetLang }))),
+    // they fit. listTargetLanguage never throws; it marks them as such itself.
+    extra: listTargetLanguage(video).then((files) => files.map((file) => ({ ...file, lang: config.targetLang }))),
     show: loadShowContext(video),
   };
 }
@@ -50,7 +49,7 @@ export async function finishContext(started, cues, priority) {
   const [listing, extra, show] = await Promise.all([started.listing, started.extra, started.show]);
   const budget = HINT_BUDGET[priority] ?? HINT_BUDGET.interactive;
   // The same files were usually just downloaded by the timing check.
-  const download = (url) => fetchText(url, { timeoutMs: budget.timeoutMs });
+  const download = (url, lang) => fetchText(url, { timeoutMs: budget.timeoutMs, lang });
   const hints = await gatherHints(cues, [...listing.subtitles, ...extra], { maxFiles: config.hintFiles, ...budget, download }).catch((error) => {
     logEvent('hints-failed', { videoId: started.video.videoId, error: error.message });
     return { perLine: [], used: [], rejected: [{ transient: true }] };

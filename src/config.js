@@ -22,7 +22,13 @@ const flag = (name, fallback) => {
   return fallback;
 };
 
-export const ADDON_VERSION = '1.4.0';
+/** A public Stremio addon's base URL; "off" disables it (empty string). */
+const addonBase = (name, fallback) => {
+  const value = env(name) || fallback;
+  return value.toLowerCase() === 'off' ? '' : value.replace(/\/(manifest\.json)?$/, '');
+};
+
+export const ADDON_VERSION = '1.5.0';
 
 export const config = Object.freeze({
   port: positiveInt('PORT', 7860),
@@ -75,10 +81,13 @@ export const config = Object.freeze({
   // Where existing Hebrew subtitles are looked up besides OpenSubtitles: the
   // public Wizdom addon. Used only when the target language is Hebrew.
   // "off" disables the lookup.
-  wizdomBase: (() => {
-    const value = env('WIZDOM_ADDON_URL') || 'https://4b139a4b7f94-wizdom-stremio-v2.baby-beamup.club';
-    return value === 'off' ? '' : value.replace(/\/(manifest\.json)?$/, '');
-  })(),
+  wizdomBase: addonBase('WIZDOM_ADDON_URL', 'https://4b139a4b7f94-wizdom-stremio-v2.baby-beamup.club'),
+  // ...and the public Ktuvit addon, the other large Israeli collection.
+  ktuvitBase: addonBase('KTUVIT_ADDON_URL', 'https://4b139a4b7f94-ktuvit-stremio.baby-beamup.club'),
+
+  // When an episode's numbering finds no subtitles, try the other numbering
+  // (running episode numbers vs. seasons - src/stremio/runningEpisode.js).
+  runningEpisodes: flag('RUNNING_EPISODES', true),
 
   // Timing check before translating (src/sync): find the timing that belongs
   // to the played file and move the source onto it, or pick another source.
@@ -87,6 +96,10 @@ export const config = Object.freeze({
   // A source's sibling from its own release can sit well down the listing
   // (Breaking Bad 1x3: 12th of 22), so the check looks a little wider.
   syncMaxFiles: positiveInt('SYNC_MAX_FILES', 16),
+  // Existing target-language subtitles are served through this server too,
+  // so the same check can move one made for another release onto the played
+  // file (routes/existingFile.js). Off = the player gets them from the sites.
+  fitExisting: flag('FIT_EXISTING', true),
 
   // Owner diagnostics (/<secret>/diag/...): run a Gemini call with a prompt
   // of the caller's choosing. Off unless asked for, because whoever holds the

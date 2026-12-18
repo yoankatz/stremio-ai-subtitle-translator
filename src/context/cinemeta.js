@@ -23,6 +23,9 @@ async function loadMeta(type, imdbId) {
   return meta;
 }
 
+/** The show's Cinemeta record (episode list included), or null. Shared, cached for a day. */
+export const seriesMeta = (imdbId) => loadMeta('series', imdbId);
+
 const firstYear = (meta) => Number(/\d{4}/.exec(String(meta?.year ?? meta?.releaseInfo ?? ''))?.[0]) || null;
 
 /**

@@ -40,7 +40,7 @@ async function firstMatching(candidates, baseCues, { download, attempts }) {
   const rejected = [];
   for (const candidate of candidates.slice(0, attempts)) {
     try {
-      const raw = await download(candidate.url);
+      const raw = await download(candidate.url, candidate.language.code);
       if (candidate.language.usable && !candidate.language.usable(raw)) {
         rejected.push({ lang: candidate.language.code, why: 'no gender marks' });
         continue;

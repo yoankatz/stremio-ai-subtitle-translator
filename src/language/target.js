@@ -12,6 +12,11 @@ const defaultStrings = (name) => ({
   addonName: `AI subtitles - ${name}`,
   description: `${name} subtitles translated by AI for any movie, series or anime. Self-hosted.`,
   machineLabel: `${name} - AI translation`,
+  // Existing subtitles the timing check found to belong to another release
+  // of the video, and the as-published copy of one it moved onto the played
+  // file: offered, but not under the language's code, so not picked by itself.
+  otherReleaseLabel: `${name} - other release`,
+  originalTimingLabel: `${name} - original timing`,
   failedNotice: 'The translation did not succeed this time. Pick another subtitle and come back, or try again in a minute.',
 });
 

@@ -3,18 +3,18 @@
 //
 // Two cases:
 //   - Subtitles in the target language already exist for the video: they are
-//     listed first, under the language's own code. The machine translation is
-//     still offered, under its own label, and is made only if the viewer
-//     picks it.
-//   - None exist: the machine translation is listed under the language's code
-//     (so a viewer whose player is set to that language gets it
-//     automatically) and starts at once - by the time the player downloads
-//     the file, most of the work is done.
+//     listed first, under the language's own code (existingEntries.js). The
+//     machine translation is still offered, under its own label, and is made
+//     only if the viewer picks it.
+//   - None exist - or the timing check found that every one of them was made
+//     for another release: the machine translation is listed under the
+//     language's code (so a viewer whose player is set to that language gets
+//     it automatically) and starts at once - by the time the player
+//     downloads the file, most of the work is done.
 //
 // The links carry the played file's description (Stremio's "extra"), so the
 // timing check at download time is about the file actually being played.
 
-import { createHash } from 'node:crypto';
 import { target } from '../language/target.js';
 import { resolveTarget } from '../stremio/resolveTarget.js';
 import { findSubtitles } from '../sources/catalog.js';
@@ -24,11 +24,10 @@ import { scheduleNextEpisode } from '../jobs/pretranslateNext.js';
 import { timingPlan } from '../sync/timingPlan.js';
 import { servingFor } from '../sync/serving.js';
 import { logEvent } from '../util/log.js';
+import { existingEntries } from './existingEntries.js';
 
 const fileUrl = (baseUrl, source, video, extra) =>
   `${baseUrl}/sub/${encodeSource(source)}/${source.lang}/${encodeVideo(video)}/${encodeExtra(extra)}/translated.srt`;
-
-const shortHash = (text) => createHash('sha1').update(text).digest('hex').slice(0, 12);
 
 /**
  * Starts the work the player is about to ask for: the timing check first,
@@ -56,22 +55,26 @@ export async function subtitlesList({ videoId, extra, baseUrl }) {
 
     const video = { type: resolved.type, videoId: resolved.videoId };
     const found = await findSubtitles({ ...video, extra });
-    const alreadyTranslated = found.existing.length > 0;
-    if (!alreadyTranslated && found.sources.length) warmUp(found.sources[0], video, extra, resolved.parsed);
+    const existing = await existingEntries(found.existing, video, extra, baseUrl);
+    const translationFirst = !found.existing.length || existing.noneFits;
+    if (translationFirst && found.sources.length) warmUp(found.sources[0], video, extra, resolved.parsed);
 
-    logEvent('list', { videoId, resolved: resolved.videoId, found: found.available.length, existing: found.existing.length, offered: found.sources.length });
-    return {
-      subtitles: [
-        // The language's code is what makes Stremio pick a subtitle by
-        // itself. Any other text is shown as its own entry in the language menu.
-        ...found.existing.map((sub) => ({ id: `existing-${shortHash(sub.url)}`, url: sub.url, lang: target.code })),
-        ...found.sources.map((source) => ({
-          id: `ai-${sourceKey(source)}`,
-          url: fileUrl(baseUrl, source, video, extra),
-          lang: alreadyTranslated ? target.strings.machineLabel : target.code,
-        })),
-      ],
-    };
+    logEvent('list', {
+      videoId,
+      resolved: resolved.videoId,
+      found: found.available.length,
+      existing: found.existing.length,
+      offered: found.sources.length,
+      ...(existing.states.length && { existingTiming: existing.states.join(',') }),
+    });
+    // The language's code is what makes Stremio pick a subtitle by itself.
+    // Any other text is shown as its own entry in the language menu.
+    const machine = found.sources.map((source) => ({
+      id: `ai-${sourceKey(source)}`,
+      url: fileUrl(baseUrl, source, video, extra),
+      lang: translationFirst ? target.code : target.strings.machineLabel,
+    }));
+    return { subtitles: [...existing.first, ...machine, ...existing.last] };
   } catch (error) {
     // An empty list is harmless; an error page would not be.
     logEvent('list-failed', { videoId, error: error.message });
