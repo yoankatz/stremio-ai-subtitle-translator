@@ -1,7 +1,11 @@
 // Subtitle files downloaded for one video are needed several times within a
 // minute: to check timing, as gender hints, and as the translation source.
-// They are fetched once and kept briefly. Downloads go out a few at a time:
-// the subtitle host answers 429 to bursts.
+// They are fetched once and kept briefly. Downloads go out a few at a time
+// per site: the subtitle host answers 429 to bursts. A file a player is
+// waiting for goes to the front of its site's queue - on the server, the
+// first open of a title queued some twenty downloads for its timing check,
+// and the Hebrew file the player had asked for waited behind them for more
+// than five seconds (18.12.2026).
 
 import { fetchWithTimeout, sleep } from '../util/fetchWithTimeout.js';
 import { createSemaphore } from '../util/semaphore.js';
@@ -12,9 +16,22 @@ const MAX_ENTRIES = 120;
 const TTL_MS = 30 * 60 * 1000;
 const RETRY_DELAY_MS = 1_500;
 
-const runLimited = createSemaphore(3);
+const PER_SITE = 3;
+const limiters = new Map(); // host name -> semaphore
 const cache = new Map(); // url -> { at, text }
-const inFlight = new Map(); // url -> Promise<string>
+const inFlight = new Map(); // url -> { job: Promise<string>, started: boolean }
+
+/** Each site has its own queue: one busy site does not hold up another. */
+function limiterFor(url) {
+  let host = '';
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    // an unusable address fails in fetch, in the shared queue below
+  }
+  if (!limiters.has(host)) limiters.set(host, createSemaphore(PER_SITE));
+  return limiters.get(host);
+}
 
 /**
  * A download that came back with an answer the addon will not use.
@@ -59,22 +76,38 @@ async function download(url, { timeoutMs, lang }) {
   }
 }
 
+function startDownload(url, { timeoutMs, lang, urgent }) {
+  const entry = { started: false };
+  const task = () => {
+    entry.started = true;
+    // Queued twice (see fetchText): the second turn finds the first's file.
+    const hit = cachedText(url);
+    return hit !== undefined ? Promise.resolve(hit) : download(url, { timeoutMs, lang });
+  };
+  entry.job = limiterFor(url)(task, { priority: urgent ? 'high' : 'low' })
+    .then((text) => (remember(url, text), text))
+    .finally(() => {
+      if (inFlight.get(url) === entry) inFlight.delete(url);
+    });
+  inFlight.set(url, entry);
+  return entry.job;
+}
+
 /**
  * @param {string} url
- * @param {{timeoutMs?:number, lang?:string}} [options] lang = the file's language,
- *   which says how to read a file that is not UTF-8 (src/srt/decodeBytes.js)
+ * @param {{timeoutMs?:number, lang?:string, urgent?:boolean}} [options]
+ *   lang = the file's language, which says how to read a file that is not
+ *   UTF-8 (src/srt/decodeBytes.js); urgent = a player is waiting for it
  * @returns {Promise<string>} the file's text; throws when it cannot be had
  */
-export function fetchText(url, { timeoutMs = 8_000, lang } = {}) {
+export function fetchText(url, { timeoutMs = 8_000, lang, urgent = false } = {}) {
   const hit = cachedText(url);
   if (hit !== undefined) return Promise.resolve(hit);
-  if (inFlight.has(url)) return inFlight.get(url);
-
-  const job = runLimited(() => download(url, { timeoutMs, lang }))
-    .then((text) => (remember(url, text), text))
-    .finally(() => inFlight.delete(url));
-  inFlight.set(url, job);
-  return job;
+  const pending = inFlight.get(url);
+  // Join a download already under way, or one only queued when nobody waits.
+  // A queued one that a player now waits for is queued again at the front.
+  if (pending && (pending.started || !urgent)) return pending.job;
+  return startDownload(url, { timeoutMs, lang, urgent });
 }
 
 /** Keeps a file that was fetched another way (the translation source). */

@@ -75,7 +75,7 @@ export async function existingFile(req, res, { encodedUrl, lang, encodedVideo, e
   // Nothing has been sent yet, and the player allows about 10 s for the
   // headers: a site this slow is left to the player itself.
   const fetched = await within(
-    fetchText(file.url, { lang: file.lang }).then((text) => ({ text }), (error) => ({ error })),
+    fetchText(file.url, { lang: file.lang, urgent: true }).then((text) => ({ text }), (error) => ({ error })),
     FETCH_MS,
   );
   if (!fetched.done || fetched.value.error) {
