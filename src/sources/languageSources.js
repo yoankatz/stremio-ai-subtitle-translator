@@ -45,11 +45,14 @@ function withoutRepeats(files) {
 export const mergeSourceLists = (lists) => withoutRepeats(interleave(lists));
 
 // The same video is asked about several times within a minute (the list, the
-// timing check, the translation hints). A complete answer is kept briefly; an
-// answer with a site missing is not, so the next ask tries that site again.
+// timing check, the translation hints). A complete answer is kept for ten
+// minutes. An answer with a site missing is kept for one: the site is tried
+// again soon, but the asks right behind it do not each wait for it to time
+// out (Ktuvit timed out on three episodes in a row once, 18.12.2026).
 const TTL_MS = 10 * 60 * 1000;
+const PARTIAL_TTL_MS = 60 * 1000;
 const MAX_ENTRIES = 200;
-const cache = new Map(); // key -> { at, files }
+const cache = new Map(); // key -> { at, ttl, files }
 
 async function askAll(query) {
   let complete = true;
@@ -75,13 +78,12 @@ async function askAll(query) {
 export async function listLanguageSource(query) {
   const key = `${target.code}|${query.type}|${query.videoId}|${query.extra || ''}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.files;
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.files;
 
   const { files, complete } = await askAll(query);
-  if (complete) {
-    cache.set(key, { at: Date.now(), files });
-    if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value);
-  }
+  cache.delete(key); // re-inserted last, so the oldest entry is the one let go
+  cache.set(key, { at: Date.now(), ttl: complete ? TTL_MS : PARTIAL_TTL_MS, files });
+  if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value);
   return files;
 }
 
