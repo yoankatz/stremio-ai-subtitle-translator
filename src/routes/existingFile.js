@@ -11,6 +11,7 @@ import { holdOpen, within } from '../http/held.js';
 import { decodeExisting } from '../sources/existingRef.js';
 import { decodeExtra, decodeVideo } from '../sources/sourceRef.js';
 import { fetchText } from '../sources/fileCache.js';
+import { listAvailable } from '../sources/listings.js';
 import { timingPlan } from '../sync/timingPlan.js';
 import { existingVerdict } from '../sync/existingVerdict.js';
 import { describeFit, retimeSrt } from '../sync/retime.js';
@@ -19,9 +20,11 @@ import { logEvent } from '../util/log.js';
 
 // A translation has nothing to show until it is made; an existing file does.
 // So the wait for the check is shorter than a translation's (subtitleFile.js):
-// when the subtitle host is slow (a check took 20 s locally on 18.12.2026),
-// the viewer gets the file as published - what they got before the check -
-// after about ten seconds rather than a long blank.
+// when the subtitle host is slow (first checks took 16-29 s on the server,
+// 18.12.2026), the viewer gets the file as published - what they got before
+// the check. Only a played file the site recognised (a hash match) is worth a
+// longer wait: without one, every Hebrew file measured had a sibling and
+// stayed as it was, so waiting would only delay the same file.
 const QUICK_MS = 2_500;
 const HELD_MS = 8_000;
 const FETCH_MS = 5_000;
@@ -41,6 +44,16 @@ const cacheFor = (verdict) => `public, max-age=${verdict.settled ? 86_400 : 300}
 function logVerdict(video, verdict) {
   if (verdict.state === 'moved' || verdict.state === 'no-fit') {
     logEvent('existing-timing', { videoId: video.videoId, state: verdict.state, timing: verdict.fit ? describeFit(verdict.fit) : '-' });
+  }
+}
+
+/** Whether the site recognised the played file, so a move is likely and worth waiting for. Listings are cached: this costs no download. */
+async function playedFileKnown(video, extra) {
+  try {
+    const listed = await listAvailable({ type: video.type, videoId: video.videoId, extra });
+    return listed.some((s) => s.m === 'h');
+  } catch {
+    return false;
   }
 }
 
@@ -72,7 +85,8 @@ export async function existingFile(req, res, { encodedUrl, lang, encodedVideo, e
   }
   const { text } = fetched.value;
 
-  const verdict = timingPlan(video, decodeExtra(encodedExtra))
+  const extra = decodeExtra(encodedExtra);
+  const verdict = timingPlan(video, extra)
     .then((plan) => existingVerdict(plan, file))
     .catch(() => UNKNOWN);
 
@@ -81,6 +95,9 @@ export async function existingFile(req, res, { encodedUrl, lang, encodedVideo, e
     logVerdict(video, quick.value);
     return sendSrt(res, textFor(text, quick.value), { 'Cache-Control': cacheFor(quick.value) });
   }
+  // Not decided yet: as published now, unless a move is likely. Kept only
+  // briefly, so the next fetch gets the decision.
+  if (!(await playedFileKnown(video, extra))) return sendSrt(res, text, { 'Cache-Control': cacheFor(UNKNOWN) });
 
   const stopTrickle = holdOpen(res);
   try {
