@@ -23,8 +23,13 @@ import { timingPlan } from '../sync/timingPlan.js';
 import { existingVerdict } from '../sync/existingVerdict.js';
 
 // The list must still come back quickly. The check keeps going after this, so
-// the download a moment later finds it done.
+// the download a moment later finds it done. It is worth waiting for only
+// when the site recognised the played file (a hash match): without one, every
+// Hebrew file measured stayed as it was, so the wait would only delay the
+// list (first opens took 4-7 s on the server, 18.12.2026). A check already
+// done is still used.
 const LIST_WAIT_MS = 3_000;
+const DONE_ALREADY_MS = 300;
 
 const shortHash = (text) => createHash('sha1').update(text).digest('hex').slice(0, 12);
 
@@ -32,9 +37,9 @@ const fitUrl = (baseUrl, sub, video, extra) =>
   `${baseUrl}/fit/${encodeExisting(sub.url)}/${target.code}/${encodeVideo(video)}/${encodeExtra(extra)}/subtitle.srt`;
 
 /** Verdicts for every existing file, or null when they are not known within the wait. */
-async function verdictsInTime(existing, video, extra) {
+async function verdictsInTime(existing, video, extra, waitMs) {
   const all = timingPlan(video, extra).then((plan) => Promise.all(existing.map((sub) => existingVerdict(plan, { url: sub.url, lang: target.code }))));
-  const result = await within(all.catch(() => null), LIST_WAIT_MS);
+  const result = await within(all.catch(() => null), waitMs);
   return result.done ? result.value : null;
 }
 
@@ -43,14 +48,16 @@ async function verdictsInTime(existing, video, extra) {
  * @param {{type:'movie'|'series', videoId:string}} video
  * @param {string|undefined} extra the played file's description
  * @param {string} baseUrl includes the secret segment
+ * @param {boolean} [playedFileKnown] the site matched the played file's hash
  * @returns {Promise<{first:Array, last:Array, noneFits:boolean, states:string[]}>}
  *   first: entries to list before the machine translation; last: after it.
  *   noneFits: every file was judged to belong to another release.
  */
-export async function existingEntries(existing, video, extra, baseUrl) {
+export async function existingEntries(existing, video, extra, baseUrl, playedFileKnown = false) {
   if (!existing.length) return { first: [], last: [], noneFits: false, states: [] };
   const routed = config.syncCheck && config.fitExisting;
-  const verdicts = routed ? await verdictsInTime(existing, video, extra) : null;
+  const waitMs = playedFileKnown ? LIST_WAIT_MS : DONE_ALREADY_MS;
+  const verdicts = routed ? await verdictsInTime(existing, video, extra, waitMs) : null;
 
   const first = [];
   const last = [];

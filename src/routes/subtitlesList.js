@@ -55,7 +55,8 @@ export async function subtitlesList({ videoId, extra, baseUrl }) {
 
     const video = { type: resolved.type, videoId: resolved.videoId };
     const found = await findSubtitles({ ...video, extra });
-    const existing = await existingEntries(found.existing, video, extra, baseUrl);
+    const playedFileKnown = found.available.some((s) => s.m === 'h');
+    const existing = await existingEntries(found.existing, video, extra, baseUrl, playedFileKnown);
     const translationFirst = !found.existing.length || existing.noneFits;
     if (translationFirst && found.sources.length) warmUp(found.sources[0], video, extra, resolved.parsed);
 
