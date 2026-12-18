@@ -78,10 +78,16 @@ async function routePrivate(req, res, [route, ...rest]) {
     return sendJson(res, 200, body, { 'Cache-Control': 'max-age=60' });
   }
 
-  // /sub/<encoded source>/<source lang>/<encoded video>/translated.srt
-  // (links issued by version 1.0 have no video segment and still work)
-  if (route === 'sub' && (rest.length === 3 || rest.length === 4)) {
-    return subtitleFile(req, res, { encodedSource: rest[0], lang: rest[1], encodedVideo: rest.length === 4 ? rest[2] : undefined });
+  // /sub/<encoded source>/<source lang>/<encoded video>/<encoded played file>/translated.srt
+  // (links issued by 1.0 have neither of the last two segments, 1.1-1.2 no
+  // played-file segment; both still work)
+  if (route === 'sub' && rest.length >= 3 && rest.length <= 5) {
+    return subtitleFile(req, res, {
+      encodedSource: rest[0],
+      lang: rest[1],
+      encodedVideo: rest.length >= 4 ? rest[2] : undefined,
+      encodedExtra: rest.length === 5 ? rest[3] : undefined,
+    });
   }
 
   return sendText(res, 404, 'not found');

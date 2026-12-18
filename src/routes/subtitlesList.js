@@ -10,24 +10,38 @@
 //     (so a viewer whose player is set to that language gets it
 //     automatically) and starts at once - by the time the player downloads
 //     the file, most of the work is done.
+//
+// The links carry the played file's description (Stremio's "extra"), so the
+// timing check at download time is about the file actually being played.
 
 import { createHash } from 'node:crypto';
 import { target } from '../language/target.js';
 import { resolveTarget } from '../stremio/resolveTarget.js';
 import { findSubtitles } from '../sources/catalog.js';
-import { encodeSource, encodeVideo, sourceKey } from '../sources/sourceRef.js';
+import { encodeExtra, encodeSource, encodeVideo, sourceKey } from '../sources/sourceRef.js';
 import { warmTranslation } from '../jobs/translationJobs.js';
 import { scheduleNextEpisode } from '../jobs/pretranslateNext.js';
+import { timingPlan } from '../sync/timingPlan.js';
+import { servingFor } from '../sync/serving.js';
 import { logEvent } from '../util/log.js';
 
-const fileUrl = (baseUrl, source, video) =>
-  `${baseUrl}/sub/${encodeSource(source)}/${source.lang}/${encodeVideo(video)}/translated.srt`;
+const fileUrl = (baseUrl, source, video, extra) =>
+  `${baseUrl}/sub/${encodeSource(source)}/${source.lang}/${encodeVideo(video)}/${encodeExtra(extra)}/translated.srt`;
 
 const shortHash = (text) => createHash('sha1').update(text).digest('hex').slice(0, 12);
 
-function warmUp(first, video, parsed) {
-  // Not awaited: the list must return at once. Failures are logged by the job.
-  warmTranslation(first, video).catch((error) => logEvent('warm-failed', { error: error.message }));
+/**
+ * Starts the work the player is about to ask for: the timing check first,
+ * then the translation of whatever the check says to serve.
+ */
+function warmUp(first, video, extra, parsed) {
+  // Not awaited: the list must return at once. Failures are logged by the jobs.
+  timingPlan(video, extra)
+    .then((plan) => {
+      const serving = servingFor(plan, first);
+      return warmTranslation(serving.source, video, serving.fit);
+    })
+    .catch((error) => logEvent('warm-failed', { error: error.message }));
   scheduleNextEpisode(parsed);
 }
 
@@ -43,7 +57,7 @@ export async function subtitlesList({ videoId, extra, baseUrl }) {
     const video = { type: resolved.type, videoId: resolved.videoId };
     const found = await findSubtitles({ ...video, extra });
     const alreadyTranslated = found.existing.length > 0;
-    if (!alreadyTranslated && found.sources.length) warmUp(found.sources[0], video, resolved.parsed);
+    if (!alreadyTranslated && found.sources.length) warmUp(found.sources[0], video, extra, resolved.parsed);
 
     logEvent('list', { videoId, resolved: resolved.videoId, found: found.available.length, existing: found.existing.length, offered: found.sources.length });
     return {
@@ -53,7 +67,7 @@ export async function subtitlesList({ videoId, extra, baseUrl }) {
         ...found.existing.map((sub) => ({ id: `existing-${shortHash(sub.url)}`, url: sub.url, lang: target.code })),
         ...found.sources.map((source) => ({
           id: `ai-${sourceKey(source)}`,
-          url: fileUrl(baseUrl, source, video),
+          url: fileUrl(baseUrl, source, video, extra),
           lang: alreadyTranslated ? target.strings.machineLabel : target.code,
         })),
       ],

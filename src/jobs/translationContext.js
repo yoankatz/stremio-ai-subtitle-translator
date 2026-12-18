@@ -12,6 +12,7 @@ import { listOpenSubtitles } from '../sources/opensubtitlesV3.js';
 import { listLanguageSource } from '../sources/catalog.js';
 import { loadShowContext } from '../context/showContext.js';
 import { gatherHints } from '../hints/gatherHints.js';
+import { fetchText } from '../sources/fileCache.js';
 import { logEvent } from '../util/log.js';
 
 // Someone waiting for the subtitle gets a tighter budget than background work.
@@ -48,7 +49,9 @@ export async function finishContext(started, cues, priority) {
 
   const [listing, extra, show] = await Promise.all([started.listing, started.extra, started.show]);
   const budget = HINT_BUDGET[priority] ?? HINT_BUDGET.interactive;
-  const hints = await gatherHints(cues, [...listing.subtitles, ...extra], { maxFiles: config.hintFiles, ...budget }).catch((error) => {
+  // The same files were usually just downloaded by the timing check.
+  const download = (url) => fetchText(url, { timeoutMs: budget.timeoutMs });
+  const hints = await gatherHints(cues, [...listing.subtitles, ...extra], { maxFiles: config.hintFiles, ...budget, download }).catch((error) => {
     logEvent('hints-failed', { videoId: started.video.videoId, error: error.message });
     return { perLine: [], used: [], rejected: [{ transient: true }] };
   });

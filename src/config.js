@@ -22,7 +22,7 @@ const flag = (name, fallback) => {
   return fallback;
 };
 
-export const ADDON_VERSION = '1.2.0';
+export const ADDON_VERSION = '1.4.0';
 
 export const config = Object.freeze({
   port: positiveInt('PORT', 7860),
@@ -79,6 +79,14 @@ export const config = Object.freeze({
     const value = env('WIZDOM_ADDON_URL') || 'https://4b139a4b7f94-wizdom-stremio-v2.baby-beamup.club';
     return value === 'off' ? '' : value.replace(/\/(manifest\.json)?$/, '');
   })(),
+
+  // Timing check before translating (src/sync): find the timing that belongs
+  // to the played file and move the source onto it, or pick another source.
+  syncCheck: flag('SYNC_CHECK', true),
+  // How many listed subtitle files the check downloads and compares.
+  // A source's sibling from its own release can sit well down the listing
+  // (Breaking Bad 1x3: 12th of 22), so the check looks a little wider.
+  syncMaxFiles: positiveInt('SYNC_MAX_FILES', 16),
 
   // Owner diagnostics (/<secret>/diag/...): run a Gemini call with a prompt
   // of the caller's choosing. Off unless asked for, because whoever holds the

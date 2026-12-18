@@ -6,6 +6,8 @@ import { nextEpisodeId } from '../stremio/ids.js';
 import { resolveTarget } from '../stremio/resolveTarget.js';
 import { findSubtitles } from '../sources/catalog.js';
 import { ensureTranslation } from './translationJobs.js';
+import { timingPlan } from '../sync/timingPlan.js';
+import { servingFor } from '../sync/serving.js';
 import { logEvent } from '../util/log.js';
 
 const REMEMBER_MS = 6 * 60 * 60 * 1000;
@@ -28,7 +30,10 @@ async function pretranslate(videoId) {
   const found = await findSubtitles(video);
   // An episode that already has Hebrew is not machine-translated ahead of time.
   if (found.existing.length || !found.sources.length) return;
-  await ensureTranslation(found.sources[0], { priority: 'background', video });
+  // The played file of the next episode is not known yet, so the timing check
+  // goes by what the listed files agree on.
+  const serving = servingFor(await timingPlan(video, undefined), found.sources[0]);
+  await ensureTranslation(serving.source, { priority: 'background', video, fit: serving.fit });
 }
 
 export function scheduleNextEpisode(parsed) {

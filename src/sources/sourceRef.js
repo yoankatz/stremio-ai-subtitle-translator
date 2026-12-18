@@ -47,6 +47,26 @@ export function decodeVideo(encoded) {
   }
 }
 
+// Stremio's description of the played file (filename, videoHash, videoSize),
+// still URL-encoded as it arrived. It travels in the subtitle link so the
+// timing check at download time is about the file actually being played.
+// It is passed on to the subtitle listing as a path segment, so anything that
+// could leave that segment is refused.
+const EXTRA = /^[A-Za-z0-9%._~!$&'()*+,;=:@[\]-]{1,1500}$/;
+
+export const encodeExtra = (extra) => (extra ? Buffer.from(extra, 'utf8').toString('base64url') : '-');
+
+/** @returns {string|undefined} the extra segment, or undefined when absent or unsafe */
+export function decodeExtra(encoded) {
+  if (!encoded || encoded === '-') return undefined;
+  try {
+    const text = Buffer.from(String(encoded), 'base64url').toString('utf8');
+    return EXTRA.test(text) && !text.includes('..') ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * What a stored translation depends on besides its source file: the method
  * and the language it was translated into. A server switched to another

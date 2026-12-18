@@ -20,6 +20,7 @@ Russian and many other languages need to know in almost every sentence.
 
 - [What it does](#what-it-does)
 - [Getting gender right](#getting-gender-right)
+- [Timing check](#timing-check)
 - [Quick start](#quick-start)
 - [Choosing the language](#choosing-the-language)
 - [Settings](#settings)
@@ -40,6 +41,10 @@ Russian and many other languages need to know in almost every sentence.
 - **AI translation when nothing exists.** The addon takes the best source subtitle (English if
   there is one), translates it with Gemini and lists it under your language, so the player
   picks it by itself.
+- **Timing checked before translating.** The source is first compared with the other subtitle
+  files of the same video. If it was made for another release, it is moved onto the right
+  timing - or another, correctly timed file is translated instead
+  ([details](#timing-check)).
 - **Works on TVs.** TV apps download a subtitle once and keep whatever came back. So the addon
   never sends a "translation in progress" placeholder: the request is held open until the
   translation is finished (usually 5-15 seconds for an episode).
@@ -91,6 +96,43 @@ Arabic were tried through Gemini and came out with the right gender in spot chec
 built-in languages have not been run, and **none was measured**. For languages without
 grammatical gender (English, Finnish, Turkish, Hungarian, Indonesian and others) the gender
 steps add nothing.
+
+## Timing check
+
+A subtitle file is made for one release of a video. A file made for another release (a
+different cut, a different speed) can start a minute early and drift for the whole episode -
+and translating it faithfully only produces a well-written subtitle at the wrong moments.
+So before anything is translated, once for each played file (`src/sync/`):
+
+1. **Which timing belongs to the played file?** A file that OpenSubtitles matched to the
+   played file's hash was made for exactly that file. Without one, all the listed files are
+   downloaded and compared, in every language - only the moments lines start, never the text.
+   Files made for the common releases agree with each other to within a second or so; a file
+   for an odd release agrees with nobody. The largest group that agrees, if it is a clear
+   majority, sets the timing. Re-uploads of one file count once.
+2. **Does the source fit it?** The source is compared with several files of that group. If it
+   fits as it is, it is translated as it is. If it agrees as it is with any other listed file,
+   it belongs to a real release of its own (which may be the one playing) and is also left as
+   it is: only a source that agrees with no other file at all is moved. Such a source, if it
+   fits once shifted and/or sped up or slowed down - any speed between 0.90 and 1.10, not just
+   the standard frame-rate ratios - is translated and then moved onto the right timing.
+3. **If no source fits,** a correctly timed file from the group is translated instead, even
+   if it is not in English (English first, then the most widely translated languages).
+4. **If nothing can be told** (too few files, no majority, a source that could not be
+   downloaded to compare), the addon does what it always did.
+
+The translation is stored once per source and moved onto the right timing each time it is
+served, so the same source can serve two different releases correctly. The played file's
+description (as Stremio sends it) travels in the subtitle link for this.
+
+**The case that prompted it** (Classroom of the Elite, episode 1, December 2026): the only
+English file for the episode was timed for another release - 0.929 of the speed and 55
+seconds early, ending 50 seconds after the episode - and agreed with no other file. Seven
+files in seven other languages agreed with each other. The check found the speed and shift
+(all seven agree on them), and a line that had appeared at 0:13 now appears at about 1:07,
+next to where the other files have it (1:06-1:07). Measured against one other episode
+(episode 2), the same English file scores at most 0.17 - far below the 0.35 needed to count
+as a fit. On ten other popular videos checked the same day, the check moved nothing.
 
 ## Quick start
 
@@ -213,6 +255,8 @@ explanations.
 | `HINT_FILES` | `3` | Other-language files given to the model as gender hints (`0` = off) |
 | `CAST_LOOKUP` | `on` | Cast list with genders from AniList, for animation |
 | `WIZDOM_ADDON_URL` | public Wizdom addon | Extra source of existing Hebrew subtitles; `off` disables it |
+| `SYNC_CHECK` | `on` | The [timing check](#timing-check) before translating |
+| `SYNC_MAX_FILES` | `16` | How many listed subtitle files the timing check downloads and compares |
 | `DIAG_ROUTES` | `off` | Diagnostics used by the quality tools - keep off unless you measure |
 | `ADDON_ID` | `community.ai-subtitles.<lang>` | Pins the addon id |
 | `MAX_VARIANTS` | `3` | How many alternative source files are offered |
@@ -265,7 +309,18 @@ Checked on 21 Nov 2026 - prices change, check the providers' pages.
 - **Only Hebrew was measured.** Other languages use the same method but have no numbers;
   beyond Spanish and Arabic they have not been tried.
 - **"Existing" is not "professional".** Listings do not say whether an existing subtitle was made
-  by a person or a machine, and it may be out of sync with your copy.
+  by a person or a machine, and it may be out of sync with your copy. The timing check does not
+  look at existing subtitles yet - only at what is about to be translated.
+- **The timing check needs company.** It decides by what several files agree on, so an episode
+  with only two or three listed files (common for brand-new anime) is translated as before.
+  If most files were made for one release and you play another, the majority is followed;
+  releases that differ by a second or so are treated as the same.
+- **It only moves a source that stands alone.** A wrongly timed source is fixed only when no
+  other listed file shares its timing. If the same wrong timing was copied - re-uploaded, or
+  translated line by line into another language - the source is left as it was before the
+  check existed, since it might just as well belong to a real release. When some listed files
+  could not be downloaded for the moment, nothing is moved either; the check runs again a few
+  minutes later.
 - **No source, no translation.** An episode with no subtitle in any language (often one that
   has just aired) gets nothing until one appears.
 - **A failed translation shows a one-line notice** for that viewing. Pick another subtitle and
@@ -307,6 +362,7 @@ wording and that test tells you to measure again.
 | `src/sources/` | What exists for a video: source subtitles, existing translations |
 | `src/context/` | What is being translated: title (Cinemeta) and cast with genders (AniList) |
 | `src/hints/` | The same lines in gender-marking languages: picking files, aligning them by time |
+| `src/sync/` | The timing check: which timing belongs to the played file, fitting a source onto it |
 | `src/translate/` | Chunking, the request to the model, Gemini, the Google Translate fallback |
 | `src/jobs/` | One job per file, next-episode pre-translation, when a stored file is redone |
 | `src/srt/`, `src/cache/` | Reading and writing subtitle files; storing translations |

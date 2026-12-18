@@ -5,6 +5,9 @@
 import { cacheGet, cacheSet } from '../cache/diskCache.js';
 import { sourceKey } from '../sources/sourceRef.js';
 import { downloadSource } from '../sources/downloadSource.js';
+import { cachedText, rememberText } from '../sources/fileCache.js';
+import { IDENTITY } from '../sync/fitTiming.js';
+import { retimeCues } from '../sync/retime.js';
 import { parseSubtitles } from '../srt/parse.js';
 import { buildSrt } from '../srt/build.js';
 import { wrapLine } from '../srt/wrap.js';
@@ -26,20 +29,33 @@ export const jobsInFlight = () => inFlight.size;
  * @param {{url:string, lang:string}} source
  * @param {'interactive'|'background'} priority
  * @param {{type:string, videoId:string}|null} video the video the file belongs to, when known
+ * @param {{scale:number, shiftMs:number}} fit where the source belongs on the played
+ *   file's timing. The translation itself keeps the source's timing (it is stored
+ *   once per source and moved when served); the fit only lines up the other-
+ *   language hint files, which carry the played file's timing.
  */
-async function produce(source, priority, video) {
+async function produce(source, priority, video, fit = IDENTITY) {
   const startedAt = Date.now();
   // The context lookups do not need the cues, so they run during the download.
   const started = startContext(video);
-  const cues = parseSubtitles(await downloadSource(source.url));
+  const cues = parseSubtitles(await sourceText(source.url));
   if (!cues.length) throw new Error('source subtitle has no readable lines');
   if (cues.length > MAX_CUES) throw new Error('source subtitle has too many lines');
 
-  const { summary, ...context } = await finishContext(started, cues, priority);
+  const { summary, ...context } = await finishContext(started, retimeCues(cues, fit), priority);
   const { texts, provider, counts } = await translateTexts(cues.map((cue) => cue.text), { sourceLang: source.lang, priority, context });
   const srt = buildSrt(cues.map((cue, i) => ({ ...cue, text: wrapLine(texts[i]) })), { rtl: target.rtl });
   const meta = { provider, counts, context: summary, cues: cues.length, sourceLang: source.lang, targetLang: target.code, createdAt: new Date().toISOString() };
   return { srt, meta, ms: Date.now() - startedAt };
+}
+
+/** The timing check usually downloaded the source a moment ago. */
+async function sourceText(url) {
+  const hit = cachedText(url);
+  if (hit !== undefined) return hit;
+  const text = await downloadSource(url);
+  rememberText(url, text);
+  return text;
 }
 
 const describe = (meta) => ({
@@ -51,8 +67,8 @@ const describe = (meta) => ({
   ...(meta.context.incomplete ? { contextIncomplete: true } : {}),
 });
 
-async function translateAndStore(source, key, priority, video) {
-  const { srt, meta, ms } = await produce(source, priority, video);
+async function translateAndStore(source, key, priority, video, fit) {
+  const { srt, meta, ms } = await produce(source, priority, video, fit);
   await cacheSet(key, srt, meta);
   logEvent('translated', { key, ...describe(meta), ms, priority });
   return { srt, meta };
@@ -64,11 +80,11 @@ async function translateAndStore(source, key, priority, video) {
  * turn a mostly-Gemini file into a Google one. Either way the attempt is
  * recorded, which is what stops the redo from repeating for ever.
  */
-async function upgrade(source, key, stored, video) {
+async function upgrade(source, key, stored, video, fit) {
   const attempt = { upgradeAttempts: (stored.meta.upgradeAttempts || 0) + 1, lastUpgradeAt: new Date().toISOString() };
   let fresh;
   try {
-    fresh = await produce(source, 'background', video);
+    fresh = await produce(source, 'background', video, fit);
   } catch (error) {
     await cacheSet(key, stored.srt, { ...stored.meta, ...attempt });
     throw error;
@@ -94,13 +110,13 @@ export const getCachedTranslation = (source) => cacheGet(sourceKey(source));
 /**
  * Returns the finished translation, starting or joining a job as needed.
  * @param {{url:string, lang:string}} source
- * @param {{priority?:'interactive'|'background', video?:{type:string, videoId:string}|null}} [options]
+ * @param {{priority?:'interactive'|'background', video?:{type:string, videoId:string}|null, fit?:object}} [options]
  */
-export function ensureTranslation(source, { priority = 'interactive', video = null } = {}) {
+export function ensureTranslation(source, { priority = 'interactive', video = null, fit = IDENTITY } = {}) {
   const key = sourceKey(source);
   return (
     inFlight.get(key) ??
-    track(key, async () => (await cacheGet(key)) ?? translateAndStore(source, key, priority, video))
+    track(key, async () => (await cacheGet(key)) ?? translateAndStore(source, key, priority, video, fit))
   );
 }
 
@@ -114,17 +130,17 @@ export function ensureTranslation(source, { priority = 'interactive', video = nu
  * redo after ensureTranslation would either never run (the job is already
  * registered) or redo a translation that finished a second ago.
  */
-export async function warmTranslation(source, video = null) {
+export async function warmTranslation(source, video = null, fit = IDENTITY) {
   const key = sourceKey(source);
   if (inFlight.has(key)) return;
 
   const stored = await cacheGet(key);
   if (!stored) {
-    ensureTranslation(source, { priority: 'interactive', video });
+    ensureTranslation(source, { priority: 'interactive', video, fit });
     return;
   }
 
   const upgradeKey = `${key}:upgrade`;
   if (!geminiUsable() || inFlight.has(upgradeKey) || !needsUpgrade(stored.meta)) return;
-  track(upgradeKey, () => upgrade(source, key, stored, video));
+  track(upgradeKey, () => upgrade(source, key, stored, video, fit));
 }
