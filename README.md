@@ -166,10 +166,10 @@ checks; simulated ones (each English release taken in turn as the played file, 1
 verdicts) moved 17 files, and where the move could be compared with the English file of the
 same release it agreed to within about a second. On a film with a speed change, a speed
 difference of 0.0002 still adds up to about 2 seconds by the end. Whatever goes wrong,
-you get the file as published: when the check is not done within about two and a half
-seconds (about ten when the site recognised the played file, the one case where a move is
-likely), or when the server cannot download the file (then the player is sent to the site
-itself). Files are passed
+you get the file as published: right away when the check is not done yet (it waits up to
+about ten seconds only when the site recognised the played file, the one case where a move
+is likely), or when the server cannot download the file within five seconds (then the
+player is sent to the site itself). Files are passed
 on as UTF-8, so an older file saved in its language's Windows encoding no longer shows as
 symbols.
 

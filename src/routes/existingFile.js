@@ -27,6 +27,8 @@ import { logEvent } from '../util/log.js';
 // stayed as it was, so waiting would only delay the same file.
 const QUICK_MS = 2_500;
 const HELD_MS = 8_000;
+const DONE_ALREADY_MS = 300; // without a hash match: a check already done is still used
+const KNOWN_MS = 1_500;
 const FETCH_MS = 5_000;
 const UNKNOWN = { state: 'unknown', fit: undefined, settled: false };
 
@@ -47,11 +49,15 @@ function logVerdict(video, verdict) {
   }
 }
 
-/** Whether the site recognised the played file, so a move is likely and worth waiting for. Listings are cached: this costs no download. */
+/**
+ * Whether the site recognised the played file, so a move is likely and worth
+ * waiting for. The list asked a moment ago, so the answer is normally cached;
+ * when it is not, the file is not kept waiting for it.
+ */
 async function playedFileKnown(video, extra) {
   try {
-    const listed = await listAvailable({ type: video.type, videoId: video.videoId, extra });
-    return listed.some((s) => s.m === 'h');
+    const listed = await within(listAvailable({ type: video.type, videoId: video.videoId, extra }), KNOWN_MS);
+    return listed.done && listed.value.some((s) => s.m === 'h');
   } catch {
     return false;
   }
@@ -72,6 +78,9 @@ export async function existingFile(req, res, { encodedUrl, lang, encodedVideo, e
   if (!file || !video) return sendText(res, 400, 'bad subtitle reference');
   if (req.method === 'HEAD') return sendSrt(res, '', { 'Cache-Control': 'no-store' });
 
+  const extra = decodeExtra(encodedExtra);
+  const known = playedFileKnown(video, extra);
+
   // Nothing has been sent yet, and the player allows about 10 s for the
   // headers: a site this slow is left to the player itself.
   const fetched = await within(
@@ -85,19 +94,19 @@ export async function existingFile(req, res, { encodedUrl, lang, encodedVideo, e
   }
   const { text } = fetched.value;
 
-  const extra = decodeExtra(encodedExtra);
   const verdict = timingPlan(video, extra)
     .then((plan) => existingVerdict(plan, file))
     .catch(() => UNKNOWN);
 
-  const quick = await within(verdict, QUICK_MS);
+  const moveLikely = await known;
+  const quick = await within(verdict, moveLikely ? QUICK_MS : DONE_ALREADY_MS);
   if (quick.done) {
     logVerdict(video, quick.value);
     return sendSrt(res, textFor(text, quick.value), { 'Cache-Control': cacheFor(quick.value) });
   }
   // Not decided yet: as published now, unless a move is likely. Kept only
   // briefly, so the next fetch gets the decision.
-  if (!(await playedFileKnown(video, extra))) return sendSrt(res, text, { 'Cache-Control': cacheFor(UNKNOWN) });
+  if (!moveLikely) return sendSrt(res, text, { 'Cache-Control': cacheFor(UNKNOWN) });
 
   const stopTrickle = holdOpen(res);
   try {
