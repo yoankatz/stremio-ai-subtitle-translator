@@ -18,10 +18,12 @@ const titleOf = async (id) => {
 
 /** Every title the catalogue's search finds under any of the show's names, the show itself left out. */
 async function candidatesFor(base) {
+  // The searches go out together: this runs inside the list's time budget (sources/listings.js).
+  const results = await Promise.all(searchTerms(base.name).map((term) => searchSeries(term)));
   const found = new Map();
-  for (const term of searchTerms(base.name)) {
-    for (const hit of await searchSeries(term)) if (mightBeLaterSeason(base, hit)) found.set(hit.id, hit);
-  }
+  for (const hit of results.flat()) if (mightBeLaterSeason(base, hit)) found.set(hit.id, hit);
+  // Each later season needs a title of its own: with fewer titles there is no proof to fetch.
+  if (found.size < base.seasons.size - 1) return [];
   const titles = await Promise.all([...found.keys()].slice(0, MAX_CANDIDATES).map(titleOf));
   return titles.filter(Boolean);
 }
