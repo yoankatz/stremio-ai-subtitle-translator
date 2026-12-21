@@ -20,6 +20,7 @@ const PER_SITE = 3;
 const limiters = new Map(); // host name -> semaphore
 const cache = new Map(); // url -> { at, text }
 const inFlight = new Map(); // url -> { job: Promise<string>, started: boolean }
+const downloading = new Map(); // url -> the network download running now
 
 /** Each site has its own queue: one busy site does not hold up another. */
 function limiterFor(url) {
@@ -76,13 +77,23 @@ async function download(url, { timeoutMs, lang }) {
   }
 }
 
+/** One network download per file at a time: a second caller joins the running one. */
+function downloadOnce(url, options) {
+  const running = downloading.get(url);
+  if (running) return running;
+  const job = download(url, options).finally(() => downloading.delete(url));
+  downloading.set(url, job);
+  return job;
+}
+
 function startDownload(url, { timeoutMs, lang, urgent }) {
   const entry = { started: false };
   const task = () => {
     entry.started = true;
-    // Queued twice (see fetchText): the second turn finds the first's file.
+    // Queued twice (see fetchText): the second turn finds the first's file,
+    // or joins its download when that is still running.
     const hit = cachedText(url);
-    return hit !== undefined ? Promise.resolve(hit) : download(url, { timeoutMs, lang });
+    return hit !== undefined ? Promise.resolve(hit) : downloadOnce(url, { timeoutMs, lang });
   };
   entry.job = limiterFor(url)(task, { priority: urgent ? 'high' : 'low' })
     .then((text) => (remember(url, text), text))

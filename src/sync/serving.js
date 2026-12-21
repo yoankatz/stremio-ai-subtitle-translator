@@ -12,9 +12,15 @@ import { IDENTITY } from './fitTiming.js';
  *   could not be checked) | nothing-better (judged unfit, no alternative)
  */
 export function servingFor(plan, requested) {
+  const verdict = plan?.verdicts?.get(requested.url);
+  // Gone for good (goneSource.js): replaced even when no timing was agreed on.
+  if (verdict?.why === 'gone') {
+    return plan.chosen
+      ? { source: plan.chosen, fit: plan.fit ?? IDENTITY, why: 'replaced' }
+      : { source: requested, fit: IDENTITY, why: 'nothing-better' };
+  }
   if (!plan?.reference) return { source: requested, fit: IDENTITY, why: 'no-plan' };
 
-  const verdict = plan.verdicts.get(requested.url);
   if (!verdict) return { source: requested, fit: IDENTITY, why: 'unjudged' };
   if (verdict.ok) return { source: requested, fit: verdict.fit, why: 'fits' };
   if (plan.chosen) return { source: plan.chosen, fit: plan.fit, why: 'replaced' };

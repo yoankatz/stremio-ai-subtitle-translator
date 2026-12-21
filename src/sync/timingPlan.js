@@ -10,12 +10,15 @@ import { config } from '../config.js';
 import { target } from '../language/target.js';
 import { findSubtitles } from '../sources/catalog.js';
 import { pickExisting } from '../sources/existingTranslations.js';
+import { playedFileName } from '../sources/releaseName.js';
 import { logEvent } from '../util/log.js';
 import { downloadFiles } from './downloadFiles.js';
 import { chooseReference } from './reference.js';
 import { chooseSource } from './chooseSource.js';
 import { holdBack } from './holdBack.js';
 import { describeFit } from './retime.js';
+import { IDENTITY } from './fitTiming.js';
+import { withoutGone } from './goneSource.js';
 
 const TTL_MS = 6 * 60 * 60 * 1000;
 const RETRY_AFTER_MS = 2 * 60 * 1000; // a plan built while some files were missing for the moment
@@ -49,9 +52,10 @@ const EXISTING_CHECKED = 6;
  * (existingVerdict.js). They take no part in finding the reference: two
  * copies of one file on two sites would count twice.
  */
-function downloadExisting(available, extra) {
+function downloadExisting(available, extra, playedName) {
   if (!config.fitExisting) return Promise.resolve([]);
-  const existing = pickExisting(available, extra, { max: EXISTING_CHECKED, codes: target.codes });
+  // The same order the player is offered (sources/catalog.js), so the offered files are among those checked.
+  const existing = pickExisting(available, extra, { max: EXISTING_CHECKED, codes: target.codes, playedName });
   return downloadFiles(existing.map((e) => ({ url: e.url, lang: target.code })));
 }
 
@@ -62,7 +66,7 @@ async function buildPlan(video, extra) {
   if (!sources.length && !available.length) return null;
 
   const checked = filesToCheck(available, sources);
-  const [files, existingFiles] = await Promise.all([downloadFiles(checked), downloadExisting(available, found.extra)]);
+  const [files, existingFiles] = await Promise.all([downloadFiles(checked), downloadExisting(available, found.extra, playedFileName(extra))]);
   const downloaded = files.filter((f) => f.starts.length).length;
   const missingForNow = files.filter((f) => f.missing === 'for-now').length;
   // Files missing only for the moment might have changed the decision: the
@@ -84,13 +88,14 @@ async function buildPlan(video, extra) {
     ...(existingFiles.length && { existing: existingFiles.length, existingMissing }),
     ...(reasons.length && { missing: reasons }),
   };
-  if (!reference) {
-    logEvent('timing-plan', { ...base, reference: 'none', ms: Date.now() - startedAt });
-    return { reference: null, chosen: null, verdicts: new Map(), incomplete, existingMissing };
-  }
-
   const byUrl = new Map(files.map((f) => [f.url, f]));
   const candidates = sources.map((s) => byUrl.get(s.url) || { ...s, starts: [] });
+  if (!reference) {
+    const { verdicts, chosen } = withoutGone(candidates);
+    logEvent('timing-plan', { ...base, reference: 'none', ...(verdicts.size && { gone: verdicts.size, source: chosen?.lang ?? '-' }), ms: Date.now() - startedAt });
+    return { reference: null, chosen, fit: IDENTITY, verdicts, incomplete, existingMissing };
+  }
+
   const decided = await chooseSource(candidates, reference, target.codes, files);
   const choice = incomplete ? holdBack(decided) : decided;
 

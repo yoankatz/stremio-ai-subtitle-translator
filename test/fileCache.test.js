@@ -64,3 +64,30 @@ test('download queue: a busy site does not hold up another', async () => {
     net.restore();
   }
 });
+
+test('download queue: a file queued twice is downloaded once even when both turns come while it downloads', async () => {
+  const net = heldNetwork();
+  try {
+    const busy = Array.from({ length: 3 }, (_, i) => `https://queue-d.example/busy-${i}.srt`);
+    const busyJobs = busy.map((url) => fetchText(url));
+    const twice = 'https://queue-d.example/twice.srt';
+    const checkJob = fetchText(twice); // queued by the check
+    const playerJob = fetchText(twice, { urgent: true }); // then asked for by a player: queued again, in front
+    await tick();
+
+    net.release(busy[0]); // the player's turn: the download starts
+    await tick();
+    net.release(busy[1]); // the check's turn, while that download is still running
+    await tick();
+    assert.equal(net.started.filter((u) => u === twice).length, 1, 'the second turn joins the running download');
+
+    net.releaseAll();
+    await tick();
+    net.releaseAll();
+    assert.equal(await playerJob, SRT);
+    assert.equal(await checkJob, SRT);
+    await Promise.all(busyJobs);
+  } finally {
+    net.restore();
+  }
+});

@@ -47,18 +47,30 @@ Russian and many other languages need to know in almost every sentence.
 - **Timing checked before translating.** The source is first compared with the other subtitle
   files of the same video. If it was made for another release, it is moved onto the right
   timing - or another, correctly timed file is translated instead
-  ([details](#timing-check)).
+  ([details](#timing-check)). A source whose file was removed from the site is replaced by
+  one that can still be downloaded.
+- **Your release first.** Stremio sends the played file's name. A subtitle whose name carries
+  the same release group (`[Group] Show - 05 …`, `Show.S01E05.1080p.WEB-DL-GROUP`) was made for that release,
+  so it comes right after the files matched to your exact file - for existing subtitles and for the
+  translation source alike. Only the group counts: two files that both say "BluRay" can still
+  be a minute apart. The name only orders; the timing check still decides.
 - **Works on TVs.** TV apps download a subtitle once and keep whatever came back. So the addon
   never sends a "translation in progress" placeholder: the request is held open until the
   translation is finished (usually 5-15 seconds for an episode).
 - **Saved for good.** Every translation is stored on the server's disk. Opening the episode
   again, on any device, is instant. While you watch, the next episode is translated in the
-  background.
+  background, for the next file's name (episode 5 of a release becomes episode 6 of the same
+  release).
 - **Anime included.** Works with regular ids (`tt…`) and anime ids (`kitsu:`, `mal:`,
   `anilist:`, `anidb:`), so subtitles also appear for videos opened from anime catalogues.
   When an episode finds nothing under its season numbering, the same episode is looked up
   under its running number (season 2 episode 1 of a 32-episode first season is episode 33),
   and the other way round.
+- **Seasons listed as shows of their own.** Some shows are one title with several seasons in
+  Stremio's catalogue but separate titles on subtitle sites (Blackadder: series 3 is listed
+  only as "Blackadder the Third"). When an episode finds nothing, such a title is used - but
+  only on proof: every later season must have exactly one title that starts with the show's
+  name, has a single season, the same number of episodes and the same first year.
 - **A fallback.** Without a Gemini key, or when Gemini is busy, Google Translate is used
   instead (plainer, and blind to gender). It can be switched off.
 
@@ -299,6 +311,7 @@ explanations.
 | `SYNC_MAX_FILES` | `16` | How many listed subtitle files the timing check downloads and compares |
 | `FIT_EXISTING` | `on` | Existing subtitles go through the [same check](#existing-subtitles); `off` = straight from the sites |
 | `RUNNING_EPISODES` | `on` | Look an episode up under its running number when its season numbering finds nothing |
+| `SPLIT_SEASONS` | `on` | Look a later season up under the separate title subtitle sites list it as, when the catalogue proves it |
 | `DIAG_ROUTES` | `off` | Diagnostics used by the quality tools - keep off unless you measure |
 | `ADDON_ID` | `community.ai-subtitles.<lang>` | Pins the addon id |
 | `MAX_VARIANTS` | `3` | How many alternative source files are offered |
@@ -353,12 +366,16 @@ Checked on 21 Nov 2026 - prices change, check the providers' pages.
 - **"Existing" is not "professional".** Listings do not say whether an existing subtitle was made
   by a person or a machine. Its timing is checked, but without a hash match a file that agrees
   with any other listed file is left as it is - which is almost always.
-- **The file name is not used to pick a release.** Stremio also sends the played file's name;
-  matching it against release names is not done yet (the Hebrew sites do order their own lists
-  by it).
-- **Running numbers, not split shows.** An episode is also looked up under its running number,
-  but a season that a catalogue lists as a separate show is not searched for: a name search
-  finds spin-offs and parodies far more often than a next season.
+- **The file name only orders.** A subtitle of the played release group is offered and
+  translated first, but the name never sets the timing: only a hash match or what several files
+  agree on does. Names without a group (`Show.S01E03.WEB-DL`) match nothing.
+- **Split shows only on proof.** A season listed as a separate title is used only when every
+  later season has exactly one such title (see above). A name search alone finds spin-offs and
+  parodies far more often than a next season, so anything less is not used.
+- **New anime are found only by the file.** For many brand-new anime, the OpenSubtitles addon
+  lists nothing for an episode unless it is given a file's fingerprint. The addon then asks
+  again with a stand-in one (which never counts as a match), so the next episode can still be
+  translated ahead of time.
 - **The timing check needs company.** It decides by what several files agree on, so an episode
   with only two or three listed files (common for brand-new anime) is translated as before.
   If most files were made for one release and you play another, the majority is followed;
@@ -430,7 +447,9 @@ Several ideas in the timing check, and in the version after it, came from **Kobi
 ([Chy79](https://github.com/Chy79)), who built his own version of this addon
 ([his fork](https://github.com/Chy79/stremio-ai-subtitle-translator)): checking the source
 against the other subtitle files before translating, moving existing subtitles onto the played
-file's timing too, Ktuvit as a Hebrew source, and running episode numbers. The code here was
+file's timing too, Ktuvit as a Hebrew source, running episode numbers, matching the played
+file's release name, seasons listed as separate titles, translating the next episode for the
+next file's name, and not serving a source that can no longer be downloaded. The code here was
 written separately; the ideas came from him. Thank you, Kobi.
 
 ## Licence

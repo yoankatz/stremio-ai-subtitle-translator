@@ -1,12 +1,15 @@
-// Other video ids the same episode may be listed under on subtitle sites
-// (see runningEpisode.js). Used only to LIST subtitles: everything else -
-// titles, cast, the timing check's key, the links - keeps the played id.
+// Other video ids the same episode may be listed under on subtitle sites:
+// its running number (runningEpisode.js), and the separate title a later
+// season is listed under (splitSeason.js). Used only to LIST subtitles:
+// everything else - titles, cast, the timing check's key, the links - keeps
+// the played id.
 
 import { config } from '../config.js';
 import { seriesMeta } from '../context/cinemeta.js';
 import { logEvent } from '../util/log.js';
 import { parseVideoId } from './ids.js';
 import { runningAlternatives } from './runningEpisode.js';
+import { splitSeasonId } from './splitSeasonLookup.js';
 
 /**
  * @param {string} videoId e.g. "tt7263328:2:1"
@@ -23,6 +26,14 @@ export async function episodeAlternatives(videoId) {
       ids.push(...runningAlternatives(parsed, meta?.videos));
     } catch (error) {
       logEvent('alternatives-failed', { videoId, error: error.message });
+    }
+  }
+  if (config.splitSeasons) {
+    try {
+      const separate = await splitSeasonId(parsed);
+      if (separate) ids.push(separate);
+    } catch (error) {
+      logEvent('split-season-failed', { videoId, error: error.message });
     }
   }
   return ids.filter((id) => id !== videoId);

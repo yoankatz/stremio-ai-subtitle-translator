@@ -18,6 +18,7 @@
 import { IDENTITY, fitTiming } from './fitTiming.js';
 import { voteShift } from './vote.js';
 import { isUsable } from './usable.js';
+import { GONE, isGone } from './goneSource.js';
 
 const yieldToServer = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -116,6 +117,11 @@ export async function chooseSource(candidates, reference, targetCodes, files = [
   let first = null;
   let unjudged = 0;
   for (const candidate of candidates) {
+    // Gone for good: never servable, so judged unfit (goneSource.js).
+    if (isGone(candidate)) {
+      verdicts.set(candidate.url, GONE);
+      continue;
+    }
     // Not downloaded (a refusal, a timeout), or too short to measure: no
     // verdict either way. Such a source is served as it always was - a passing
     // download failure must never turn into a translation from another language.

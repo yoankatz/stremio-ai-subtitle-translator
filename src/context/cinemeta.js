@@ -26,6 +26,30 @@ async function loadMeta(type, imdbId) {
 /** The show's Cinemeta record (episode list included), or null. Shared, cached for a day. */
 export const seriesMeta = (imdbId) => loadMeta('series', imdbId);
 
+const SEARCH = 'https://v3-cinemeta.strem.io/catalog/series/top';
+const searches = new Map(); // term -> { at, found }
+
+/**
+ * Series whose name matches a search, as the catalogue's own search finds them.
+ * @param {string} term
+ * @returns {Promise<Array<{id:string, name:string}>>} cached for a day
+ */
+export async function searchSeries(term) {
+  const hit = searches.get(term);
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.found;
+
+  const res = await fetchWithTimeout(`${SEARCH}/search=${encodeURIComponent(term)}.json`, { timeoutMs: 5_000 });
+  if (!res.ok) throw new Error(`Cinemeta search HTTP ${res.status}`);
+  const metas = (await res.json())?.metas;
+  const found = (Array.isArray(metas) ? metas : [])
+    .map((m) => ({ id: m?.imdb_id || m?.id, name: m?.name }))
+    .filter((m) => typeof m.id === 'string' && /^tt\d+$/.test(m.id) && typeof m.name === 'string');
+
+  if (searches.size >= MAX_ENTRIES) searches.delete(searches.keys().next().value);
+  searches.set(term, { at: Date.now(), found });
+  return found;
+}
+
 const firstYear = (meta) => Number(/\d{4}/.exec(String(meta?.year ?? meta?.releaseInfo ?? ''))?.[0]) || null;
 
 /**

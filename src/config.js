@@ -28,7 +28,7 @@ const addonBase = (name, fallback) => {
   return value.toLowerCase() === 'off' ? '' : value.replace(/\/(manifest\.json)?$/, '');
 };
 
-export const ADDON_VERSION = '1.5.0';
+export const ADDON_VERSION = '1.6.0';
 
 export const config = Object.freeze({
   port: positiveInt('PORT', 7860),
@@ -88,6 +88,9 @@ export const config = Object.freeze({
   // When an episode's numbering finds no subtitles, try the other numbering
   // (running episode numbers vs. seasons - src/stremio/runningEpisode.js).
   runningEpisodes: flag('RUNNING_EPISODES', true),
+  // ...and the separate title a later season is listed under, when the
+  // catalogue proves it (src/stremio/splitSeason.js).
+  splitSeasons: flag('SPLIT_SEASONS', true),
 
   // Timing check before translating (src/sync): find the timing that belongs
   // to the played file and move the source onto it, or pick another source.

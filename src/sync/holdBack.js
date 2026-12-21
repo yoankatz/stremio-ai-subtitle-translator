@@ -8,7 +8,9 @@
 
 import { IDENTITY, isIdentity } from './fitTiming.js';
 
-const leavesAsIs = (verdict) => verdict.ok && isIdentity(verdict.fit);
+// A source gone for good stays judged so on an incomplete plan too: serving
+// another source in its place can only help (goneSource.js).
+const leavesAsIs = (verdict) => (verdict.ok && isIdentity(verdict.fit)) || verdict.why === 'gone';
 
 /**
  * @param {{chosen:object|null, fit:object, why:string, verdicts:Map<string, object>}} choice from chooseSource

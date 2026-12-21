@@ -41,7 +41,7 @@ function warmUp(first, video, extra, parsed) {
       return warmTranslation(serving.source, video, serving.fit);
     })
     .catch((error) => logEvent('warm-failed', { error: error.message }));
-  scheduleNextEpisode(parsed);
+  scheduleNextEpisode(parsed, extra);
 }
 
 /**

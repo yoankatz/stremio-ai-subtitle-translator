@@ -2,11 +2,9 @@
 // translation quality); if a title has no English at all, any other language
 // is still better than no translation.
 
-const FALLBACK_LANGS = ['spa', 'fre', 'fra', 'ger', 'deu', 'ita', 'por', 'pob', 'dut', 'nld', 'rus', 'pol', 'tur', 'ara', 'jpn', 'kor', 'zho', 'zht', 'chi'];
+import { byRelease } from './releaseName.js';
 
-// OpenSubtitles marks a file whose hash matches the playing video with m:"h".
-// That file was made for this exact release, so its timing is right.
-const rank = (sub) => (sub.m === 'h' ? 0 : 1);
+const FALLBACK_LANGS = ['spa', 'fre', 'fra', 'ger', 'deu', 'ita', 'por', 'pob', 'dut', 'nld', 'rus', 'pol', 'tur', 'ara', 'jpn', 'kor', 'zho', 'zht', 'chi'];
 
 /** Files in the target language are never a source: they are offered as they are. */
 function poolFor(subtitles, targetCodes) {
@@ -23,17 +21,19 @@ function poolFor(subtitles, targetCodes) {
 }
 
 /**
+ * Made for the exact file first (OpenSubtitles' m:"h"), then made for the
+ * played release (releaseName.js), then the listing's order. The timing check
+ * still decides whether the first one is used (sync/chooseSource.js).
  * @param {Array<{url:string, lang:string, m?:string}>} subtitles
  * @param {number} max
  * @param {string[]} targetCodes the listing codes of the language being translated into
+ * @param {string} [playedName] the played file's name
  * @returns {Array<{url:string, lang:string}>} best first, at most `max`.
  */
-export function pickSources(subtitles, max, targetCodes) {
+export function pickSources(subtitles, max, targetCodes, playedName = '') {
   const seen = new Set();
-  return poolFor(subtitles, targetCodes)
-    .map((sub, index) => ({ sub, index }))
-    .sort((a, b) => rank(a.sub) - rank(b.sub) || a.index - b.index)
-    .map(({ sub }) => ({ url: sub.url, lang: sub.lang }))
+  return byRelease(poolFor(subtitles, targetCodes), playedName)
+    .map((sub) => ({ url: sub.url, lang: sub.lang }))
     .filter((s) => !seen.has(s.url) && seen.add(s.url))
     .slice(0, max);
 }

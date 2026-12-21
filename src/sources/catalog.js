@@ -10,6 +10,7 @@ import { target } from '../language/target.js';
 import { listAvailable, listTargetLanguage } from './listings.js';
 import { pickExisting } from './existingTranslations.js';
 import { pickSources } from './pickSources.js';
+import { playedFileName } from './releaseName.js';
 
 const MAX_EXISTING = 3;
 
@@ -19,10 +20,11 @@ const MAX_EXISTING = 3;
  */
 export async function findSubtitles(query) {
   const [available, extra] = await Promise.all([listAvailable(query), listTargetLanguage(query)]);
+  const playedName = playedFileName(query.extra);
   return {
     available,
     extra,
-    existing: pickExisting(available, extra, { max: MAX_EXISTING, codes: target.codes }),
-    sources: pickSources(available, config.maxVariants, target.codes),
+    existing: pickExisting(available, extra, { max: MAX_EXISTING, codes: target.codes, playedName }),
+    sources: pickSources(available, config.maxVariants, target.codes, playedName),
   };
 }
