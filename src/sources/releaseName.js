@@ -16,8 +16,15 @@ const LEADING_TAG = /^\s*\[([^\]]{2,40})\]/;
 const TRAILING_GROUP = /-([A-Za-z0-9]{2,20})$/;
 const BRACKETED_GROUP = /-\[([^\]]{2,20})\]$/; // "...x264-[YTS.MX]"
 
-// Words that sit where a group would but are not one.
-const NOT_A_GROUP = new Set(['dl', 'rip', 'eng', 'en', 'heb', 'he', 'sub', 'subs', 'srt', 'hi', 'sdh', 'forced', 'cc', 'final']);
+// Words that sit where a group would but are not one: languages and subtitle
+// kinds, and format words ("Blu-Ray", "WEB-DL", "...-x264") - a shared format
+// is exactly the kind of match that must never count.
+const NOT_A_GROUP = new Set([
+  'dl', 'rip', 'eng', 'en', 'heb', 'he', 'sub', 'subs', 'srt', 'hi', 'sdh', 'forced', 'cc', 'final',
+  'ray', 'bluray', 'bdrip', 'brrip', 'web', 'webrip', 'webdl', 'hd', 'hdtv', 'hdrip', 'dvd', 'dvdrip', 'remux',
+  'x264', 'x265', 'h264', 'h265', 'hevc', 'avc', 'xvid', 'divx', 'aac', 'ac3', 'dts', 'ddp', 'flac', 'opus',
+  'hdr', 'sdr', 'dv', '10bit', '8bit', 'multi', 'dual', 'proper', 'repack', 'internal', 'uncut', 'extended',
+]);
 const looksLikeGroup = (word) =>
   !NOT_A_GROUP.has(word) && !/^\d+p$/.test(word) && !/^\d+$/.test(word) && !/^[0-9a-f]{8}$/.test(word);
 

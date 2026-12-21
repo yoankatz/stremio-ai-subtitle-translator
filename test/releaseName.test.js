@@ -19,6 +19,9 @@ test('release group: no group in the name gives none ("WEB-DL", a language code,
   assert.equal(releaseGroup('Show.S01E03.720p.WEB-DL.en.srt'), null);
   assert.equal(releaseGroup('The.Movie.2019.WEB-DL.srt'), null);
   assert.equal(releaseGroup('Movie 2019 1080p'), null);
+  assert.equal(releaseGroup('Movie.2019.1080p.Blu-Ray.mkv'), null);
+  assert.equal(releaseGroup('Show.S01E01.1080p.WEB-x264.mkv'), null);
+  assert.equal(releaseGroup('Show.S01E01.1080p.WEB-HEVC.srt'), null);
   assert.equal(releaseGroup(''), null);
   assert.equal(releaseGroup(undefined), null);
 });
